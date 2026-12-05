@@ -52,6 +52,13 @@ uvicorn app.main:app --reload --port 8000
 
 Swagger UI: http://localhost:8000/docs
 
+## Tests
+
+```bash
+pip install pytest httpx
+pytest
+```
+
 ---
 
 ## Endpoint Reference
@@ -193,12 +200,13 @@ from app.db import get_db
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./endosignal.db` | Postgres or SQLite URL |
+| `DATABASE_URL` | SQLite file `backend/endosignal.db` | Postgres or SQLite URL. Empty also means SQLite |
 | `CLINICIAN_KEY` | `demo123` | Secret key for clinician endpoints |
 | `SMS_ENABLED` | `false` | Enable SMS channel router |
 | `USSD_ENABLED` | `false` | Enable USSD channel router |
+| `FRONTEND_URL` | empty | Deployed frontend URL, added to the CORS allow-list |
 
 ## Notes
 - If `DATABASE_URL` is empty, falls back to SQLite automatically.
-- Place `endosignal_lr.joblib` (from the ML team) in `backend/`. The app starts without it using a heuristic fallback.
+- The app always starts. With no model file, non-urgent checks return 503 (see [Model](#model)).
 - All data is simulated. This is not a medical device.
