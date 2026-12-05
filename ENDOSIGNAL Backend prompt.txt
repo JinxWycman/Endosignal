@@ -1,0 +1,135 @@
+ENDOSIGNAL – Backend prompt (paste everything below into your coding assistant)
+
+=== ENDOSIGNAL SHARED CONTRACT (do not change without telling all teams) ===
+
+Project: ENDOSIGNAL – explainable AI decision support that helps clinicians recognise possible endometriosis earlier. Hackathon Track 1 (AI/ML for Diagnostics and Decision Support: tools that help clinicians read results, flag risk and decide faster). 4-hour build.
+
+Architecture:
+  Patient web form (Next.js) ─┐
+                              ├─► FastAPI ─► Postgres
+  USSD (Africa's Talking) ────┘     │  (model.joblib + urgent-care rules)
+                                    └─► SMS with reference code (Africa's Talking sandbox)
+  Clinician dashboard (Next.js) ◄── FastAPI
+
+Repo layout (monorepo, each team only edits its own folder):
+  backend/                 -> backend team
+  backend/app/channels/    -> USSD/SMS developer ONLY (backend team must not edit)
+  frontend/                -> frontend team
+
+Model input fields (exact names, all required):
+  age (int 18-49), chronic_pain_level (float 0-10), irregular_periods (0/1), infertility (0/1),
+  hormone_abnormality (0/1), disabling_period_pain (0/1), pelvic_pain_between_periods (0/1),
+  heavy_bleeding (0/1), pain_during_sex (0/1), pain_passing_urine_or_stool (0/1),
+  bloating_or_nausea (0/1), family_history (0/1), days_missed_per_month (int 0-31)
+
+Red-flag fields (booleans, checked by rules, NEVER by the model):
+  sudden_severe_pain, missed_period_with_pain, fever_with_pelvic_pain, heavy_bleeding_with_dizziness
+  If any is true -> urgent = true, level = "urgent", probability = null, model is skipped.
+
+Levels: "low" (p < 0.35), "moderate" (0.35 <= p < 0.60), "high" (p >= 0.60), "urgent" (rule-triggered)
+Ref code: "ES-" + 4 chars from ABCDEFGHJKLMNPQRSTUVWXYZ23456789 (e.g. ES-7KQ2), unique.
+Channel values: "web" | "ussd"
+Clinician status values: "new" | "reviewed" | "referred"
+
+Endpoints (all under /api):
+  GET  /api/health                         -> {"status":"ok"}
+  GET  /api/config                         -> {"sms_enabled": bool, "ussd_enabled": bool}
+  GET  /api/questions                      -> ordered list of questions:
+       [{"key":"disabling_period_pain","text_en":"...","text_sw":"...","type":"yesno|scale|int","min":0,"max":10,"section":"about|pain|body|life|urgent"}]
+       (includes the 13 model fields and the 4 red-flag fields)
+  POST /api/assessments                    body: {"channel":"web","answers":{...13 model fields...},"red_flags":{...4 booleans...}}
+       -> AssessmentResult (201)
+  GET  /api/assessments/{ref_code}         -> AssessmentResult
+  GET  /api/assessments/{ref_code}/report.pdf -> one-page PDF
+  GET  /api/clinician/queue?status=new     -> list of AssessmentResult, urgent first, then probability desc, then newest
+  PATCH /api/clinician/assessments/{ref_code} body: {"status":"reviewed"} -> AssessmentResult
+  Clinician endpoints require header  X-Clinician-Key: <CLINICIAN_KEY from .env>
+  Reserved for USSD/SMS developer:   POST /api/channels/ussd , POST /api/channels/sms/send
+
+AssessmentResult:
+{
+  "ref_code":"ES-7KQ2", "channel":"web", "created_at":"ISO datetime",
+  "urgent":false, "urgent_reasons":[],
+  "level":"high", "probability":0.78,
+  "top_factors":[{"feature":"disabling_period_pain","label":"Period pain that stops daily activities","impact":0.31}],
+  "advice":"Your symptom pattern suggests a gynaecology assessment. This is not a diagnosis.",
+  "clinician_suggestions":["Consider gynaecology referral","Consider pelvic ultrasound"],
+  "answers":{...}, "red_flags":{...}, "status":"new"
+}
+Errors: {"detail":"message"} with proper HTTP codes (422 validation, 404 not found, 401 bad clinician key).
+Ports and route ownership (prevents collisions during development):
+  Backend (FastAPI):   http://localhost:8000  -> owns EVERY path under /api/*  (plus /docs for Swagger)
+  Frontend (Next.js):  http://localhost:3000  -> owns page routes only: /, /check, /result/[ref], /clinician, /clinician/queue, /clinician/[ref]
+  USSD/SMS:            runs inside the backend on port 8000, owns ONLY /api/channels/*  (ngrok tunnels to port 8000)
+  Rules:
+  - The frontend must NOT create any Next.js API routes (no app/api/ folder, no route.ts files, no middleware rewriting /api). This keeps /api/* unique to FastAPI.
+  - The frontend calls the backend with absolute URLs built from NEXT_PUBLIC_API_URL (http://localhost:8000). Do not use Next.js rewrites/proxies.
+  - The backend allows CORS from http://localhost:3000 and http://127.0.0.1:3000 only (plus the deployed frontend URL if any).
+  - The backend team must not register anything under /api/channels/*; the channels developer must not register anything outside it.
+  - No other ports are used: nobody runs a second server on 3000 or 8000. If a port is busy, stop the other process; do not change ports without telling all teams.
+  - Any new endpoint must be added to this contract first and announced to all teams before coding it.
+=== END CONTRACT ===
+
+You are building the BACKEND only, in the backend/ folder. Do not create or edit anything in frontend/ or in backend/app/channels/ (except creating an empty backend/app/channels/__init__.py if it does not exist).
+
+Stack: Python 3.11, FastAPI, SQLAlchemy 2, Pydantic v2, Postgres (psycopg), scikit-learn, shap, joblib, reportlab, python-dotenv, uvicorn.
+
+Structure:
+backend/
+  app/__init__.py
+  app/main.py                FastAPI app, CORS for http://localhost:3000, routers, startup (create tables, load model)
+  app/config.py              settings from .env: DATABASE_URL, CLINICIAN_KEY, SMS_ENABLED, USSD_ENABLED
+  app/db.py                  engine, SessionLocal, get_db dependency
+  app/models.py              SQLAlchemy Assessment table
+  app/schemas.py             Pydantic models matching the contract exactly
+  app/questions.py           QUESTIONS list (English + Swahili), served by GET /api/questions
+  app/services/rules.py      check_red_flags(red_flags) -> (urgent: bool, reasons: list[str])
+  app/services/ml.py         load model.joblib once, predict probability, SHAP top factors, FEATURE_LABELS dict
+  app/services/assessment.py run_assessment(db, channel, answers: dict, red_flags: dict, phone: str | None = None) -> AssessmentResult
+                             SINGLE entry point for scoring + saving. The web route and the USSD module both call this.
+  app/services/refcode.py    unique ref code generator (retry on collision)
+  app/services/report.py     build_pdf(assessment) -> bytes
+  app/routers/public.py      health, config, questions, assessments, report
+  app/routers/clinician.py   queue + status update, X-Clinician-Key dependency
+  app/channels/__init__.py   EMPTY placeholder (owned by USSD/SMS developer)
+  train.py, seed.py, model.joblib (generated), requirements.txt, .env.example, README.md
+  data/endosignal_simulated_10000.csv
+
+Channel plug-in (important, prevents collisions):
+In main.py, if settings.USSD_ENABLED is true, try `from app.channels.ussd import router` and include it with prefix /api/channels/ussd. If settings.SMS_ENABLED is true, try `from app.channels.sms import router` and include it with prefix /api/channels/sms. Wrap each in try/except Exception and log a warning, so the app always starts even if those files are missing or broken. GET /api/config must report sms_enabled / ussd_enabled as true ONLY if the flag is on AND the router loaded successfully.
+
+Database table "assessments": id (PK), ref_code (unique, indexed), channel, created_at, answers (JSON), red_flags (JSON), urgent (bool), urgent_reasons (JSON), level, probability (float, nullable), top_factors (JSON), advice, clinician_suggestions (JSON), status (default "new"), phone (nullable, only set by the USSD channel; never returned by any API or logged).
+If DATABASE_URL is empty, fall back to sqlite:///./endosignal.db so nobody is blocked. Use the generic JSON column type so it works on both Postgres and SQLite.
+
+Model (train.py):
+- Dataset: data/endosignal_simulated_10000.csv. 10,000 rows. Columns: the 13 model fields + bmi + label (0/1). No missing values, no duplicates. Label balance ~59% 0 / 41% 1. It is SIMULATED data.
+- DROP bmi (in this simulated data it rises with risk, the opposite of clinical evidence).
+- Pipeline(StandardScaler, LogisticRegression(max_iter=2000)). 5-fold stratified CV, print ROC AUC and accuracy (expect ~0.85 AUC, ~0.78 accuracy). Also print a held-out classification report.
+- Fit on all data and save to model.joblib: {"pipeline", "features" (ordered list), "background" (200-row sample for SHAP)}.
+- ml.py: use shap.LinearExplainer on the logistic regression with scaled background. If shap import fails, fall back to coefficient x scaled value. Return the top 4 factors sorted by impact (largest positive first), each {"feature","label","impact" rounded to 3 dp}. Plain-English labels, e.g. disabling_period_pain -> "Period pain that stops daily activities", pain_passing_urine_or_stool -> "Pain passing urine or stool during periods".
+
+Rules (rules.py): each true red flag adds a plain reason, e.g. missed_period_with_pain -> "Pelvic pain with a missed period (possible ectopic pregnancy)". Red flags override the model.
+Advice text per level:
+  urgent:   "Some of your answers need urgent attention. Please go to the nearest health facility today."
+  high:     "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician."
+  moderate: "Some of your symptoms are worth discussing with a clinician. Take your report to your next visit."
+  low:      "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician."
+  Always end with " This is not a diagnosis."
+Clinician suggestions (phrase as suggestions, never diagnoses):
+  urgent -> "Assess same day: consider ectopic pregnancy, pelvic infection or haemorrhage as indicated"
+  high   -> "Consider gynaecology referral", "Consider pelvic ultrasound"
+  moderate -> "Review symptom diary over 2–3 cycles", "Consider trial of first-line pain management"
+  plus factor-based extras, e.g. pain_passing_urine_or_stool in top factors -> "Ask about bowel/bladder involvement"
+
+PDF report (report.py, reportlab, one A4 page): ENDOSIGNAL title, ref code, date, channel, level, probability, red flags, top factors, answers table with readable labels, "Questions to ask your clinician" (3 items), disclaimer "Decision support only. Not a diagnosis. Model trained on simulated data."
+
+Routes:
+- POST /api/assessments validates with Pydantic (ranges from the contract), calls run_assessment, returns 201.
+- GET /api/assessments/{ref_code} returns 404 if missing. Ref code lookup is case-insensitive.
+- Clinician queue ordering: urgent first, then probability desc, then created_at desc. Optional ?status filter and ?limit (default 50).
+
+Also:
+- seed.py inserts ~12 demo assessments through run_assessment (mix of low, moderate, high, urgent; some channel "ussd") for the clinician dashboard demo.
+- .env.example: DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/endosignal, CLINICIAN_KEY=demo123, SMS_ENABLED=false, USSD_ENABLED=false
+- README: setup, `python train.py`, `python seed.py`, `uvicorn app.main:app --reload --port 8000`, curl examples for every endpoint, and a section "For the USSD/SMS developer" explaining: put ussd.py and sms.py in app/channels/, each exposing `router = APIRouter()`; call run_assessment(db, "ussd", answers, red_flags, phone) from app.services.assessment; reuse QUESTIONS from app.questions; use get_db from app.db.
+- Keep code simple, typed and commented. Never log phone numbers. Working code first, polish second.

@@ -42,8 +42,9 @@ export type AssessmentResult = {
   top_factors: TopFactor[];
   advice: string;
   clinician_suggestions: string[];
-  answers: ModelAnswers;
-  red_flags: RedFlags;
+  // Partial: a USSD check that exits early on a red flag has no model answers.
+  answers: Partial<ModelAnswers>;
+  red_flags: Partial<RedFlags>;
   status: ClinicianStatus;
 };
 

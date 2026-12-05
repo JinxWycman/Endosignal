@@ -1,21 +1,29 @@
-import os
+"""run_assessment: the SINGLE entry point for scoring and saving an assessment.
+
+Called by the web route (POST /api/assessments) and by the USSD/SMS channel.
+Red flags are checked by rules first; if any is true the model is skipped, so
+`answers` may be empty or partial on that path (USSD urgent early exit).
+"""
+from datetime import timezone
+
 from sqlalchemy.orm import Session
+
 from app.models import Assessment
 from app.schemas import AssessmentResult
-from app.services.rules import check_red_flags
+from app.services import ml
 from app.services.refcode import unique_ref_code
+from app.services.rules import check_red_flags
 
-MODEL_AVAILABLE = os.path.exists(
-    os.path.join(os.path.dirname(__file__), "..", "..", "endosignal_lr.joblib")
-)
+DISCLAIMER = " This is not a diagnosis."
 
 ADVICE = {
-    "urgent": "Some of your answers need urgent attention. Please go to the nearest health facility today. This is not a diagnosis.",
-    "high": "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician. This is not a diagnosis.",
-    "moderate": "Some of your symptoms are worth discussing with a clinician. Take your report to your next visit. This is not a diagnosis.",
-    "low": "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician. This is not a diagnosis.",
+    "urgent": "Some of your answers need urgent attention. Please go to the nearest health facility today.",
+    "high": "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician.",
+    "moderate": "Some of your symptoms are worth discussing with a clinician. Take your report to your next visit.",
+    "low": "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician.",
 }
 
+# Phrased as suggestions for the clinician, never as diagnoses.
 BASE_SUGGESTIONS = {
     "urgent": ["Assess same day: consider ectopic pregnancy, pelvic infection or haemorrhage as indicated"],
     "high": ["Consider gynaecology referral", "Consider pelvic ultrasound"],
@@ -23,17 +31,21 @@ BASE_SUGGESTIONS = {
     "low": [],
 }
 
+# Extra suggestions when a factor is among the top contributors.
 FACTOR_SUGGESTIONS = {
     "pain_passing_urine_or_stool": "Ask about bowel/bladder involvement",
     "infertility": "Discuss fertility concerns and referral options",
-    "disabling_period_pain": "Assess impact on quality of life and work",
+    "disabling_period_pain": "Assess impact on daily life, work and school",
+    "pain_during_sex": "Ask about deep pain during or after sex",
+    "heavy_bleeding": "Consider checking for anaemia",
 }
 
 
-def _level(prob: float) -> str:
-    if prob < 0.35:
+def level_for(probability: float) -> str:
+    """Contract thresholds: low < 0.35 <= moderate < 0.60 <= high."""
+    if probability < 0.35:
         return "low"
-    if prob < 0.60:
+    if probability < 0.60:
         return "moderate"
     return "high"
 
@@ -45,30 +57,15 @@ def run_assessment(
     red_flags: dict,
     phone: str | None = None,
 ) -> AssessmentResult:
+    """Score, save and return one assessment. `phone` is stored but never returned."""
     urgent, urgent_reasons = check_red_flags(red_flags)
 
     if urgent:
-        level = "urgent"
-        probability = None
-        top_factors = []
+        level, probability, top_factors = "urgent", None, []
     else:
-        if MODEL_AVAILABLE:
-            from app.services.ml import predict
-            probability, top_factors = predict(answers)
-        else:
-            # Fallback heuristic when model not yet trained
-            score = (
-                answers.get("chronic_pain_level", 0) / 10 * 0.3
-                + answers.get("disabling_period_pain", 0) * 0.2
-                + answers.get("pelvic_pain_between_periods", 0) * 0.15
-                + answers.get("pain_during_sex", 0) * 0.1
-                + answers.get("family_history", 0) * 0.1
-                + answers.get("infertility", 0) * 0.1
-                + answers.get("pain_passing_urine_or_stool", 0) * 0.05
-            )
-            probability = round(min(score, 0.99), 4)
-            top_factors = []
-        level = _level(probability)
+        # Raises ml.ModelUnavailable if no model is trained; never invent a score.
+        probability, top_factors = ml.predict(answers)
+        level = level_for(probability)
 
     suggestions = list(BASE_SUGGESTIONS[level])
     for factor in top_factors:
@@ -76,9 +73,8 @@ def run_assessment(
         if extra and extra not in suggestions:
             suggestions.append(extra)
 
-    ref_code = unique_ref_code(db)
     row = Assessment(
-        ref_code=ref_code,
+        ref_code=unique_ref_code(db),
         channel=channel,
         answers=answers,
         red_flags=red_flags,
@@ -87,30 +83,36 @@ def run_assessment(
         level=level,
         probability=probability,
         top_factors=top_factors,
-        advice=ADVICE[level],
+        advice=ADVICE[level] + DISCLAIMER,
         clinician_suggestions=suggestions,
         status="new",
-        phone=phone,  # never returned by API
+        phone=phone,
     )
     db.add(row)
     db.commit()
     db.refresh(row)
-    return _to_result(row)
+    return to_result(row)
 
 
-def _to_result(row: Assessment) -> AssessmentResult:
+def to_result(row: Assessment) -> AssessmentResult:
+    """Convert a DB row to the contract shape. Never includes the phone number."""
+    created_at = row.created_at
+    if created_at is not None and created_at.tzinfo is None:
+        # SQLite drops the timezone; values are always stored in UTC.
+        created_at = created_at.replace(tzinfo=timezone.utc)
     return AssessmentResult(
         ref_code=row.ref_code,
         channel=row.channel,
-        created_at=row.created_at,
+        created_at=created_at,
         urgent=row.urgent,
-        urgent_reasons=row.urgent_reasons,
+        urgent_reasons=row.urgent_reasons or [],
         level=row.level,
         probability=row.probability,
-        top_factors=row.top_factors,
+        top_factors=row.top_factors or [],
         advice=row.advice,
-        clinician_suggestions=row.clinician_suggestions,
-        answers=row.answers,
-        red_flags=row.red_flags,
+        clinician_suggestions=row.clinician_suggestions or [],
+        answers=row.answers or {},
+        red_flags=row.red_flags or {},
         status=row.status,
     )
+

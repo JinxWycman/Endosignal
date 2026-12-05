@@ -27,7 +27,7 @@ DEMOS = [
         "heavy_bleeding": 0, "pain_during_sex": 1, "pain_passing_urine_or_stool": 0,
         "bloating_or_nausea": 1, "family_history": 0, "days_missed_per_month": 2,
     }, {"sudden_severe_pain": False, "missed_period_with_pain": False,
-        "fever_with_pelvic_pain": False, "heavy_bleeding_with_dizziness": False}, "moderate web"),
+        "fever_with_pelvic_pain": False, "heavy_bleeding_with_dizziness": False}, "high web (pain-led)"),
 
     ("web", {
         "age": 22, "chronic_pain_level": 2.0, "irregular_periods": 0, "infertility": 0,
@@ -112,8 +112,15 @@ DEMOS = [
 
 
 def main():
+    from app.models import Assessment
+
     db = SessionLocal()
     try:
+        existing = db.query(Assessment).count()
+        if existing and "--force" not in sys.argv:
+            print(f"Database already has {existing} assessments; not seeding again. "
+                  "Use `python seed.py --force` to add the demo set anyway.")
+            return
         for channel, answers, red_flags, desc in DEMOS:
             result = run_assessment(db, channel, answers, red_flags)
             print(f"  [{desc}] ref={result.ref_code} level={result.level} prob={result.probability}")

@@ -1,22 +1,34 @@
-"use client";
-
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { TopFactor } from "../lib/types";
 
-export default function FactorChart({ factors }: { factors: TopFactor[] }) {
-  if (!factors.length) return null;
-  const data = factors.map((factor) => ({ name: factor.label, impact: Math.round(factor.impact * 100) }));
+type Props = {
+  factors: TopFactor[];
+  emptyText: string;
+  hint?: string;
+  /** Show the raw log-odds impact (clinician view). */
+  showValues?: boolean;
+};
+
+// Horizontal bars scaled to the largest impact. Impacts are SHAP log-odds
+// contributions, so bars show relative influence, not a percentage.
+export default function FactorChart({ factors, emptyText, hint, showValues = false }: Props) {
+  if (!factors.length) return <p className="mt-4 text-sm text-slate-500">{emptyText}</p>;
+  const max = Math.max(...factors.map((factor) => factor.impact), 0.0001);
   return (
-    <div className="h-64 w-full" aria-label="Factors influencing the result">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ left: 8, right: 24 }}>
-          <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-          <XAxis type="number" hide />
-          <YAxis type="category" dataKey="name" width={155} tick={{ fontSize: 12, fill: "#4a2b3b" }} />
-          <Tooltip formatter={(value) => [`${value}%`, "Influence"]} />
-          <Bar dataKey="impact" fill="#9d4f69" radius={[0, 8, 8, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="mt-4">
+      <ul className="space-y-4">
+        {factors.map((factor) => (
+          <li key={factor.feature}>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-semibold text-[#442836]">{factor.label}</span>
+              {showValues && <span className="shrink-0 font-mono text-xs text-slate-500">+{factor.impact.toFixed(3)}</span>}
+            </div>
+            <div className="h-3 overflow-hidden rounded-full bg-rose-100">
+              <div className="h-full rounded-full bg-[#9d4f69]" style={{ width: `${Math.max(6, (factor.impact / max) * 100)}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {hint && <p className="mt-4 text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }

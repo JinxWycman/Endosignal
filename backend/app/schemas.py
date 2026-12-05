@@ -1,25 +1,40 @@
+"""Pydantic models matching the shared contract exactly."""
 from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Channel = Literal["web", "ussd"]
+Level = Literal["low", "moderate", "high", "urgent"]
+Status = Literal["new", "reviewed", "referred"]
+Binary = Literal[0, 1]
 
 
 class Answers(BaseModel):
+    """The 13 model input fields, all required, with contract ranges."""
+
+    model_config = ConfigDict(extra="forbid")
+
     age: int = Field(..., ge=18, le=49)
     chronic_pain_level: float = Field(..., ge=0, le=10)
-    irregular_periods: int = Field(..., ge=0, le=1)
-    infertility: int = Field(..., ge=0, le=1)
-    hormone_abnormality: int = Field(..., ge=0, le=1)
-    disabling_period_pain: int = Field(..., ge=0, le=1)
-    pelvic_pain_between_periods: int = Field(..., ge=0, le=1)
-    heavy_bleeding: int = Field(..., ge=0, le=1)
-    pain_during_sex: int = Field(..., ge=0, le=1)
-    pain_passing_urine_or_stool: int = Field(..., ge=0, le=1)
-    bloating_or_nausea: int = Field(..., ge=0, le=1)
-    family_history: int = Field(..., ge=0, le=1)
+    irregular_periods: Binary
+    infertility: Binary
+    hormone_abnormality: Binary
+    disabling_period_pain: Binary
+    pelvic_pain_between_periods: Binary
+    heavy_bleeding: Binary
+    pain_during_sex: Binary
+    pain_passing_urine_or_stool: Binary
+    bloating_or_nausea: Binary
+    family_history: Binary
     days_missed_per_month: int = Field(..., ge=0, le=31)
 
 
 class RedFlags(BaseModel):
+    """Checked by rules, never by the model."""
+
+    model_config = ConfigDict(extra="forbid")
+
     sudden_severe_pain: bool = False
     missed_period_with_pain: bool = False
     fever_with_pelvic_pain: bool = False
@@ -27,7 +42,7 @@ class RedFlags(BaseModel):
 
 
 class AssessmentRequest(BaseModel):
-    channel: str = Field(..., pattern="^(web|ussd)$")
+    channel: Channel
     answers: Answers
     red_flags: RedFlags = Field(default_factory=RedFlags)
 
@@ -40,21 +55,21 @@ class TopFactor(BaseModel):
 
 class AssessmentResult(BaseModel):
     ref_code: str
-    channel: str
+    channel: Channel
     created_at: datetime
     urgent: bool
     urgent_reasons: list[str]
-    level: str
+    level: Level
     probability: Optional[float]
     top_factors: list[TopFactor]
     advice: str
     clinician_suggestions: list[str]
     answers: dict
     red_flags: dict
-    status: str
+    status: Status
 
-    model_config = {"from_attributes": True}
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StatusUpdate(BaseModel):
-    status: str = Field(..., pattern="^(new|reviewed|referred)$")
+    status: Status

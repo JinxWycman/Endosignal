@@ -23,9 +23,18 @@ cp .env.example .env
 
 ## Model
 
-The trained model `endosignal_lr.joblib` is provided by the ML team.
-Place it in the `backend/` directory. The app loads it automatically on startup.
-If it is missing, the app falls back to a heuristic score so it always starts.
+```bash
+python train.py
+```
+
+Trains `Pipeline(StandardScaler, LogisticRegression)` on `data/endosignal_simulated_10000.csv`
+(bmi is dropped), prints 5-fold CV ROC AUC / accuracy and a held-out report, and saves
+`model.joblib` = `{"pipeline", "features", "background"}`. The background sample is the
+SHAP baseline for the top-factor explanations.
+
+If `model.joblib` is missing, the ML team's `endosignal_lr.joblib` (a bare pipeline) is used instead.
+If neither exists the app still starts, but `POST /api/assessments` returns 503 for non-urgent
+checks: it never invents a score. Red-flag (urgent) checks always work because they skip the model.
 
 ## Seed demo data
 

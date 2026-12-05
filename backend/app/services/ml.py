@@ -1,15 +1,39 @@
-import os
+"""Model loading, prediction and explanation (SHAP top factors).
+
+The model file is produced by train.py:
+    model.joblib = {"pipeline": Pipeline(scaler, logistic regression),
+                    "features": [ordered feature names],
+                    "background": DataFrame sample used as the SHAP baseline}
+An older bare-pipeline file (endosignal_lr.joblib) is still accepted as a fallback.
+"""
+import logging
+from pathlib import Path
+from typing import Any
+
 import joblib
 import numpy as np
 
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "endosignal_lr.joblib")
+logger = logging.getLogger("endosignal")
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+MODEL_PATH = BACKEND_DIR / "model.joblib"
+LEGACY_MODEL_PATH = BACKEND_DIR / "endosignal_lr.joblib"
+
+# Contract order of the 13 model input fields.
+DEFAULT_FEATURES = [
+    "age", "chronic_pain_level", "irregular_periods", "infertility",
+    "hormone_abnormality", "disabling_period_pain", "pelvic_pain_between_periods",
+    "heavy_bleeding", "pain_during_sex", "pain_passing_urine_or_stool",
+    "bloating_or_nausea", "family_history", "days_missed_per_month",
+]
+
+# Plain-English labels shown to patients and clinicians.
 FEATURE_LABELS = {
     "age": "Age",
-    "chronic_pain_level": "Chronic pelvic or period pain level",
+    "chronic_pain_level": "Usual pelvic or period pain level",
     "irregular_periods": "Irregular periods",
     "infertility": "Difficulty getting pregnant",
-    "hormone_abnormality": "Hormone abnormality",
+    "hormone_abnormality": "Known hormone abnormality",
     "disabling_period_pain": "Period pain that stops daily activities",
     "pelvic_pain_between_periods": "Pelvic pain between periods",
     "heavy_bleeding": "Heavy bleeding during periods",
@@ -17,93 +41,110 @@ FEATURE_LABELS = {
     "pain_passing_urine_or_stool": "Pain passing urine or stool during periods",
     "bloating_or_nausea": "Bloating or nausea around periods",
     "family_history": "Family history of endometriosis",
-    "days_missed_per_month": "Days missed per month due to symptoms",
+    "days_missed_per_month": "Days of work or school missed per month",
 }
 
-_pipeline = None
-_features = None
-_explainer = None
+TOP_N = 4
 
 
-def _load():
+class ModelUnavailable(RuntimeError):
+    """Raised when no trained model file can be loaded."""
+
+
+_pipeline: Any = None
+_features: list[str] = []
+_explainer: Any = None
+
+
+def _scaler():
+    return _pipeline.steps[0][1]
+
+
+def _lr():
+    return _pipeline.steps[-1][1]
+
+
+def _load() -> None:
+    """Load the model once. Raises ModelUnavailable if no model file exists."""
     global _pipeline, _features, _explainer
     if _pipeline is not None:
         return
 
-    _pipeline = joblib.load(MODEL_PATH)
-
-    # Feature order comes from the scaler's fitted feature_names_in_
-    scaler = _get_scaler()
-    if hasattr(scaler, "feature_names_in_"):
-        _features = list(scaler.feature_names_in_)
+    if MODEL_PATH.exists():
+        bundle = joblib.load(MODEL_PATH)
+        pipeline = bundle["pipeline"]
+        features = list(bundle["features"])
+        background = np.asarray(bundle["background"][features], dtype=float)
+    elif LEGACY_MODEL_PATH.exists():
+        pipeline = joblib.load(LEGACY_MODEL_PATH)
+        scaler = pipeline.steps[0][1]
+        features = list(getattr(scaler, "feature_names_in_", DEFAULT_FEATURES))
+        # No stored sample: use the training mean as the single baseline row.
+        background = np.asarray([scaler.mean_], dtype=float)
     else:
-        # Fallback: known order from the dataset (bmi excluded by the training group)
-        _features = [
-            "age", "irregular_periods", "chronic_pain_level", "infertility",
-            "hormone_abnormality", "disabling_period_pain", "pelvic_pain_between_periods",
-            "heavy_bleeding", "pain_during_sex", "pain_passing_urine_or_stool",
-            "bloating_or_nausea", "family_history", "days_missed_per_month",
-        ]
+        raise ModelUnavailable("No model file found. Run `python train.py` in backend/.")
 
-    # Build SHAP explainer
+    _pipeline, _features = pipeline, features
+
     try:
         import shap
-        lr = _get_lr()
-        # Use a zero background (mean-centred after scaling ≈ zeros)
-        background = np.zeros((1, len(_features)))
-        scaled_bg = scaler.transform(background)
-        _explainer = shap.LinearExplainer(lr, scaled_bg, feature_perturbation="interventional")
-    except Exception:
+
+        scaled_bg = np.asarray(_scaler().transform(_frame(background)))
+        _explainer = shap.LinearExplainer(_lr(), scaled_bg)
+    except Exception as exc:  # shap missing or incompatible: coefficient fallback
+        logger.warning("SHAP explainer unavailable, using coefficient x value: %s", exc)
         _explainer = None
 
 
-def _get_scaler():
-    # Step name used by the training group is "scale"
-    for name, step in _pipeline.steps:
-        if "scaler" in type(step).__name__.lower() or name in ("scale", "scaler", "standardscaler"):
-            return step
-    return _pipeline.steps[0][1]
+def is_available() -> bool:
+    try:
+        _load()
+        return True
+    except Exception:
+        return False
 
 
-def _get_lr():
-    for name, step in _pipeline.steps:
-        if "logistic" in type(step).__name__.lower() or name in ("model", "lr", "logisticregression"):
-            return step
-    return _pipeline.steps[-1][1]
+def _frame(X: np.ndarray) -> Any:
+    """A DataFrame when the pipeline was fit on one, so scikit-learn does not warn
+    about missing feature names; otherwise the plain array."""
+    if hasattr(_scaler(), "feature_names_in_"):
+        import pandas as pd
+
+        return pd.DataFrame(X, columns=_features)
+    return X
+
+
+def _row(answers: dict) -> Any:
+    """One input row in model feature order."""
+    return _frame(np.array([[float(answers[f]) for f in _features]]))
 
 
 def predict(answers: dict) -> tuple[float, list[dict]]:
+    """Return (probability of the positive class, top contributing factors)."""
     _load()
-    X = np.array([[answers[f] for f in _features]], dtype=float)
+    X = _row(answers)
     prob = float(_pipeline.predict_proba(X)[0][1])
-    top_factors = _explain(X)
-    return round(prob, 4), top_factors
+    return round(prob, 4), _explain(X)
 
 
-def _explain(X: np.ndarray) -> list[dict]:
-    scaler = _get_scaler()
+def _explain(X: Any) -> list[dict]:
+    """Top factors that pushed the risk UP, largest first (log-odds impact)."""
+    X_scaled = np.asarray(_scaler().transform(X))
 
+    impacts: list[float]
     if _explainer is not None:
         try:
-            X_scaled = scaler.transform(X)
-            shap_vals = _explainer.shap_values(X_scaled)
-            vals = shap_vals[0] if hasattr(shap_vals, "__len__") and shap_vals.ndim == 2 else shap_vals
-            impacts = list(zip(_features, vals.tolist()))
-        except Exception:
-            impacts = _coef_impacts(X, scaler)
+            values = np.asarray(_explainer.shap_values(X_scaled))
+            impacts = values.reshape(-1, len(_features))[0].tolist()
+        except Exception as exc:
+            logger.warning("SHAP failed, using coefficient fallback: %s", exc)
+            impacts = (_lr().coef_[0] * X_scaled[0]).tolist()
     else:
-        impacts = _coef_impacts(X, scaler)
+        impacts = (_lr().coef_[0] * X_scaled[0]).tolist()
 
-    positive = [(f, v) for f, v in impacts if v > 0]
-    positive.sort(key=lambda x: x[1], reverse=True)
+    ranked = sorted(zip(_features, impacts), key=lambda item: item[1], reverse=True)
     return [
         {"feature": f, "label": FEATURE_LABELS.get(f, f), "impact": round(v, 3)}
-        for f, v in positive[:4]
+        for f, v in ranked[:TOP_N]
+        if v > 0
     ]
-
-
-def _coef_impacts(X: np.ndarray, scaler) -> list[tuple]:
-    lr = _get_lr()
-    X_scaled = scaler.transform(X)
-    coefs = lr.coef_[0]
-    return [(_features[i], float(coefs[i] * X_scaled[0][i])) for i in range(len(_features))]

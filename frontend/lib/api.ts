@@ -1,48 +1,85 @@
+// Every backend call lives here. Absolute URLs from NEXT_PUBLIC_API_URL (contract:
+// no Next.js API routes, rewrites or proxies).
 import { AssessmentRequest, AssessmentResult, ClinicianStatus, Question } from "./types";
 import { mockConfig, mockQueue, mockQuestions, mockResults } from "./mocks";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
+export type ApiError = Error & { status: number };
+
+function apiError(message: string, status: number): ApiError {
+  const error = new Error(message) as ApiError;
+  error.status = status;
+  return error;
+}
+
+export function errorStatus(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null && "status" in error ? (error as ApiError).status : undefined;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  if (USE_MOCKS) throw new Error("Mock route missing");
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options?.headers },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    });
+  } catch {
+    // Network failure: backend down or CORS. status 0 = no response.
+    throw apiError("Cannot reach the ENDOSIGNAL server. Check that the backend is running.", 0);
+  }
   if (!response.ok) {
     let message = "Something went wrong";
     try {
       const body = await response.json();
-      message = body.detail || message;
+      if (typeof body.detail === "string") message = body.detail;
+      else if (Array.isArray(body.detail)) message = body.detail.map((item: { msg?: string }) => item.msg).join("; ");
     } catch {}
-    const error = new Error(message) as Error & { status: number };
-    error.status = response.status;
-    throw error;
+    throw apiError(message, response.status);
   }
   return response.json();
 }
 
+// Mock mode mirrors the real API, including 401 and 404, so the UI paths are testable.
+const mockDelay = <T,>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(value)), 250));
+const mockFind = (ref: string) => mockQueue.find((item) => item.ref_code === ref.toUpperCase());
+
 export const api = {
-  getHealth: () => USE_MOCKS ? Promise.resolve({ status: "ok" }) : request<{ status: string }>("/api/health"),
-  getConfig: () => USE_MOCKS ? Promise.resolve(mockConfig) : request<{ sms_enabled: boolean; ussd_enabled: boolean }>("/api/config"),
-  getQuestions: () => USE_MOCKS ? Promise.resolve(mockQuestions) : request<Question[]>("/api/questions"),
-  createAssessment: (body: AssessmentRequest) => USE_MOCKS
-    ? Promise.resolve(mockResults[0])
-    : request<AssessmentResult>("/api/assessments", { method: "POST", body: JSON.stringify(body) }),
-  getAssessment: (ref: string) => USE_MOCKS
-    ? Promise.resolve(mockResults.find((item) => item.ref_code === ref) || mockResults[0])
-    : request<AssessmentResult>(`/api/assessments/${encodeURIComponent(ref)}`),
-  getQueue: (clinicianKey: string, status?: ClinicianStatus) => {
-    if (USE_MOCKS) return Promise.resolve(status ? mockQueue.filter((item) => status === "new" ? item.status === "new" : item.status === status) : mockQueue);
-    const query = status ? `?status=${status}` : "";
-    return request<AssessmentResult[]>(`/api/clinician/queue${query}`, { headers: { "X-Clinician-Key": clinicianKey } });
+  getHealth: () => USE_MOCKS ? mockDelay({ status: "ok" }) : request<{ status: string }>("/api/health"),
+  getConfig: () => USE_MOCKS ? mockDelay(mockConfig) : request<{ sms_enabled: boolean; ussd_enabled: boolean }>("/api/config"),
+  getQuestions: () => USE_MOCKS ? mockDelay(mockQuestions) : request<Question[]>("/api/questions"),
+  createAssessment: (body: AssessmentRequest) => {
+    if (!USE_MOCKS) return request<AssessmentResult>("/api/assessments", { method: "POST", body: JSON.stringify(body) });
+    const urgent = Object.values(body.red_flags).some(Boolean);
+    return mockDelay(urgent ? mockResults[2] : mockResults[0]);
   },
-  updateStatus: (ref: string, status: ClinicianStatus, clinicianKey: string) =>
-    USE_MOCKS
-      ? Promise.resolve({ ...mockResults.find((item) => item.ref_code === ref) || mockResults[0], status })
-      : request<AssessmentResult>(`/api/clinician/assessments/${encodeURIComponent(ref)}`, { method: "PATCH", headers: { "X-Clinician-Key": clinicianKey }, body: JSON.stringify({ status }) }),
+  getAssessment: (ref: string) => {
+    if (!USE_MOCKS) return request<AssessmentResult>(`/api/assessments/${encodeURIComponent(ref)}`);
+    const found = mockFind(ref);
+    return found ? mockDelay(found) : Promise.reject(apiError("Assessment not found", 404));
+  },
+  getQueue: (clinicianKey: string, status?: ClinicianStatus) => {
+    if (USE_MOCKS) return mockDelay(status ? mockQueue.filter((item) => item.status === status) : mockQueue);
+    const query = new URLSearchParams({ limit: "200", ...(status ? { status } : {}) });
+    return request<AssessmentResult[]>(`/api/clinician/queue?${query}`, { headers: { "X-Clinician-Key": clinicianKey } });
+  },
+  updateStatus: (ref: string, status: ClinicianStatus, clinicianKey: string) => {
+    if (!USE_MOCKS) {
+      return request<AssessmentResult>(`/api/clinician/assessments/${encodeURIComponent(ref)}`, {
+        method: "PATCH", headers: { "X-Clinician-Key": clinicianKey }, body: JSON.stringify({ status }),
+      });
+    }
+    const found = mockFind(ref);
+    if (!found) return Promise.reject(apiError("Assessment not found", 404));
+    found.status = status;
+    return mockDelay(found);
+  },
+  // Reserved channel endpoint, owned by the USSD/SMS developer.
   sendSms: (refCode: string, phone: string) =>
-    USE_MOCKS ? Promise.reject(new Error("SMS unavailable right now")) : request<{ status: string }>("/api/channels/sms/send", { method: "POST", body: JSON.stringify({ ref_code: refCode, phone }) }),
+    USE_MOCKS
+      ? Promise.reject(apiError("SMS unavailable in demo mode", 503))
+      : request<{ status: string }>("/api/channels/sms/send", { method: "POST", body: JSON.stringify({ ref_code: refCode, phone }) }),
   reportUrl: (ref: string) => `${API_URL}/api/assessments/${encodeURIComponent(ref)}/report.pdf`,
+  usingMocks: USE_MOCKS,
 };

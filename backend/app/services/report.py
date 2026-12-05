@@ -1,131 +1,148 @@
+"""One-page A4 PDF report for a patient to take to a clinician."""
 from io import BytesIO
-from datetime import datetime
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import cm
+from xml.sax.saxutils import escape
+
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from app.questions import QUESTIONS
 from app.schemas import AssessmentResult
 from app.services.ml import FEATURE_LABELS
+from app.services.rules import RED_FLAG_REASONS
 
+PLUM = colors.HexColor("#783C55")
+ROSE = colors.HexColor("#FFF1F5")
 LEVEL_COLORS = {
-    "urgent": colors.red,
-    "high": colors.orangered,
-    "moderate": colors.orange,
-    "low": colors.green,
+    "urgent": colors.HexColor("#B91C1C"),
+    "high": colors.HexColor("#BE123C"),
+    "moderate": colors.HexColor("#B45309"),
+    "low": colors.HexColor("#047857"),
 }
-
+RED_FLAG_LABELS = {
+    "sudden_severe_pain": "Sudden severe pelvic pain",
+    "missed_period_with_pain": "Missed period with pelvic pain",
+    "fever_with_pelvic_pain": "Fever with pelvic pain",
+    "heavy_bleeding_with_dizziness": "Heavy bleeding with dizziness",
+}
 CLINICIAN_QUESTIONS = [
-    "Could my symptoms be related to endometriosis?",
-    "What investigations would you recommend next?",
-    "Are there treatment options I should know about?",
+    "Could my symptoms be caused by endometriosis?",
+    "Which tests or scans would you recommend next?",
+    "What can I do now to manage the pain, and when should I come back?",
 ]
+QUESTION_TYPES = {q["key"]: q["type"] for q in QUESTIONS}
+
+
+def _format_answer(key: str, value) -> str:
+    kind = QUESTION_TYPES.get(key)
+    if kind == "yesno":
+        return "Yes" if value in (1, True) else "No"
+    if key == "chronic_pain_level":
+        return f"{float(value):g} / 10"
+    if key == "days_missed_per_month":
+        return f"{int(value)} day" + ("" if int(value) == 1 else "s")
+    return str(value)
+
+
+def _table(rows: list[list], widths: list[float], header: bool = True) -> Table:
+    table = Table(rows, colWidths=widths)
+    style = [
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#E5D5DC")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]
+    if header:
+        style += [
+            ("BACKGROUND", (0, 0), (-1, 0), PLUM),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ROSE]),
+        ]
+    table.setStyle(TableStyle(style))
+    return table
 
 
 def build_pdf(assessment: AssessmentResult) -> bytes:
     buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=2*cm, rightMargin=2*cm,
-                            topMargin=2*cm, bottomMargin=2*cm)
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm,
+        title=f"ENDOSIGNAL report {assessment.ref_code}",
+    )
     styles = getSampleStyleSheet()
-    story = []
+    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=9, leading=12)
+    h2 = ParagraphStyle("h2", parent=styles["Normal"], fontName="Helvetica-Bold",
+                        fontSize=10.5, textColor=PLUM, spaceBefore=8, spaceAfter=3)
+    width = A4[0] - 3.6 * cm
+    story: list = []
 
-    # Title
-    title_style = ParagraphStyle("title", parent=styles["Title"], fontSize=20, textColor=colors.HexColor("#6B21A8"))
-    story.append(Paragraph("ENDOSIGNAL", title_style))
-    story.append(Paragraph("Endometriosis Decision Support", styles["Normal"]))
-    story.append(Spacer(1, 0.4*cm))
+    story.append(Paragraph("ENDOSIGNAL", ParagraphStyle(
+        "title", parent=styles["Title"], fontSize=20, textColor=PLUM, alignment=0, spaceAfter=0)))
+    story.append(Paragraph("Symptom summary for your clinician - endometriosis decision support", body))
+    story.append(Spacer(1, 0.3 * cm))
 
-    # Meta
-    date_str = assessment.created_at.strftime("%d %b %Y %H:%M UTC") if assessment.created_at else ""
-    meta = [
-        ["Reference", assessment.ref_code],
-        ["Date", date_str],
-        ["Channel", assessment.channel.upper()],
-        ["Status", assessment.status.upper()],
-    ]
-    meta_table = Table(meta, colWidths=[4*cm, 12*cm])
-    meta_table.setStyle(TableStyle([
-        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
-    story.append(meta_table)
-    story.append(Spacer(1, 0.4*cm))
+    date_str = assessment.created_at.strftime("%d %b %Y, %H:%M UTC")
+    meta = [[
+        Paragraph(f"<b>Reference</b><br/>{escape(assessment.ref_code)}", body),
+        Paragraph(f"<b>Date</b><br/>{date_str}", body),
+        Paragraph(f"<b>Channel</b><br/>{assessment.channel.upper()}", body),
+    ]]
+    story.append(_table(meta, [width / 3] * 3, header=False))
+    story.append(Spacer(1, 0.3 * cm))
 
-    # Risk level banner
-    level_color = LEVEL_COLORS.get(assessment.level, colors.grey)
-    level_text = assessment.level.upper()
-    prob_text = f"  (probability: {assessment.probability:.0%})" if assessment.probability is not None else ""
-    banner_style = ParagraphStyle("banner", fontSize=14, textColor=colors.white,
-                                  backColor=level_color, borderPadding=6)
-    story.append(Paragraph(f"Risk Level: {level_text}{prob_text}", banner_style))
-    story.append(Spacer(1, 0.3*cm))
+    # Result banner
+    prob = "" if assessment.probability is None else f" - estimated probability {assessment.probability:.0%}"
+    story.append(Paragraph(
+        f"Result: {assessment.level.upper()}{prob}",
+        ParagraphStyle("banner", parent=body, fontName="Helvetica-Bold", fontSize=13,
+                       textColor=colors.white, backColor=LEVEL_COLORS.get(assessment.level, PLUM),
+                       borderPadding=(6, 8, 6, 8), leading=16),
+    ))
+    story.append(Spacer(1, 0.35 * cm))
+    story.append(Paragraph(escape(assessment.advice), body))
 
-    # Urgent reasons
+    # Red flags (rules, never the model)
+    story.append(Paragraph("Urgent warning signs (checked by rules)", h2))
     if assessment.urgent_reasons:
-        story.append(Paragraph("<b>⚠ Urgent Flags</b>", styles["Normal"]))
-        for r in assessment.urgent_reasons:
-            story.append(Paragraph(f"• {r}", styles["Normal"]))
-        story.append(Spacer(1, 0.3*cm))
-
-    # Advice
-    story.append(Paragraph("<b>Advice</b>", styles["Normal"]))
-    story.append(Paragraph(assessment.advice, styles["Normal"]))
-    story.append(Spacer(1, 0.3*cm))
+        for reason in assessment.urgent_reasons:
+            story.append(Paragraph(f"<font color='#B91C1C'><b>YES</b></font> - {escape(reason)}", body))
+    else:
+        checked = ", ".join(RED_FLAG_LABELS[k].lower() for k in RED_FLAG_REASONS)
+        story.append(Paragraph(f"None reported. Checked: {checked}.", body))
 
     # Top factors
     if assessment.top_factors:
-        story.append(Paragraph("<b>Key Contributing Factors</b>", styles["Normal"]))
-        factor_data = [["Factor", "Impact"]] + [
-            [f["label"], f"{f['impact']:+.3f}"] for f in assessment.top_factors
+        story.append(Paragraph("What raised the estimate most", h2))
+        rows = [["Factor", "Impact (log-odds)"]] + [
+            [f.label, f"+{f.impact:.3f}"] for f in assessment.top_factors
         ]
-        ft = Table(factor_data, colWidths=[13*cm, 3*cm])
-        ft.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6B21A8")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3E8FF")]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]))
-        story.append(ft)
-        story.append(Spacer(1, 0.3*cm))
+        story.append(_table(rows, [width * 0.78, width * 0.22]))
 
-    # Answers table
-    story.append(Paragraph("<b>Symptom Answers</b>", styles["Normal"]))
-    ans_data = [["Question", "Answer"]]
-    for key, val in assessment.answers.items():
-        label = FEATURE_LABELS.get(key, key.replace("_", " ").title())
-        display = "Yes" if val == 1 else ("No" if val == 0 else str(val))
-        ans_data.append([label, display])
-    ans_table = Table(ans_data, colWidths=[13*cm, 3*cm])
-    ans_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6B21A8")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3E8FF")]),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
-    story.append(ans_table)
-    story.append(Spacer(1, 0.3*cm))
+    # Answers, in question order with readable labels
+    story.append(Paragraph("Answers", h2))
+    if assessment.answers:
+        rows = [["Question", "Answer"]]
+        for q in QUESTIONS:
+            key = q["key"]
+            if key in assessment.answers:
+                rows.append([FEATURE_LABELS.get(key, q["text_en"]), _format_answer(key, assessment.answers[key])])
+        story.append(_table(rows, [width * 0.78, width * 0.22]))
+    else:
+        story.append(Paragraph("Symptom questions were not asked because an urgent warning sign was reported.", body))
 
-    # Questions to ask clinician
-    story.append(Paragraph("<b>Questions to Ask Your Clinician</b>", styles["Normal"]))
-    for q in CLINICIAN_QUESTIONS:
-        story.append(Paragraph(f"• {q}", styles["Normal"]))
-    story.append(Spacer(1, 0.4*cm))
+    story.append(Paragraph("Questions to ask your clinician", h2))
+    for i, question in enumerate(CLINICIAN_QUESTIONS, 1):
+        story.append(Paragraph(f"{i}. {question}", body))
 
-    # Disclaimer
-    disclaimer_style = ParagraphStyle("disc", parent=styles["Normal"], fontSize=8,
-                                      textColor=colors.grey, borderPadding=4,
-                                      backColor=colors.HexColor("#F9FAFB"))
+    story.append(Spacer(1, 0.4 * cm))
     story.append(Paragraph(
-        "Decision support only. Not a diagnosis. Model trained on simulated data. "
-        "Always consult a qualified healthcare professional.",
-        disclaimer_style,
+        "Decision support only. Not a diagnosis. Model trained on simulated data.",
+        ParagraphStyle("disc", parent=body, fontSize=8, textColor=colors.HexColor("#6B7280"),
+                       backColor=colors.HexColor("#F9FAFB"), borderPadding=5),
     ))
 
     doc.build(story)
