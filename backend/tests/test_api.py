@@ -1,19 +1,11 @@
 """Contract tests for the public and clinician endpoints.
 
 Run from backend/:  python -m pytest tests -q
-Uses a throwaway SQLite database; needs model.joblib (python train.py).
+Uses a throwaway SQLite database (set in backend/conftest.py); needs model.joblib.
 """
-import os
-import tempfile
+from fastapi.testclient import TestClient
 
-_tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_tmp.close()
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.name}"
-os.environ["CLINICIAN_KEY"] = "test-key"
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
+from app.main import app
 
 HIGH = {
     "age": 28, "chronic_pain_level": 8.5, "irregular_periods": 1, "infertility": 1,

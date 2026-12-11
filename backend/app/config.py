@@ -21,9 +21,17 @@ class Settings(BaseSettings):
 
     @field_validator("DATABASE_URL")
     @classmethod
-    def _fallback_to_sqlite(cls, value: str) -> str:
+    def _normalise_database_url(cls, value: str) -> str:
         # Contract: an empty DATABASE_URL must not block anyone.
-        return value.strip() or SQLITE_FALLBACK
+        value = value.strip()
+        if not value:
+            return SQLITE_FALLBACK
+        # Render (and Heroku-style hosts) hand out postgres:// or postgresql://.
+        # SQLAlchemy maps both to psycopg2, but only psycopg v3 is installed.
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix):]
+        return value
 
 
 settings = Settings()

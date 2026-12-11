@@ -200,11 +200,12 @@ from app.db import get_db
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | SQLite file `backend/endosignal.db` | Postgres or SQLite URL. Empty also means SQLite |
+| `DATABASE_URL` | SQLite file `backend/endosignal.db` | Postgres or SQLite URL. Empty also means SQLite. `postgres://` and `postgresql://` are rewritten to `postgresql+psycopg://` |
 | `CLINICIAN_KEY` | `demo123` | Secret key for clinician endpoints |
 | `SMS_ENABLED` | `false` | Enable SMS channel router |
 | `USSD_ENABLED` | `false` | Enable USSD channel router |
 | `FRONTEND_URL` | empty | Deployed frontend URL, added to the CORS allow-list |
+| `PYTHON_VERSION` | (Render only) | Alternative to `backend/.python-version`: set `3.11.9` on Render if the file is not picked up |
 
 ## Notes
 - If `DATABASE_URL` is empty, falls back to SQLite automatically.

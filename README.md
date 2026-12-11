@@ -61,7 +61,8 @@ Endosignal/
 
 ## Getting started
 
-You need Python 3.11+ and Node.js 20+.
+You need Python 3.11 (3.11.9 is pinned in `backend/.python-version`) and Node.js 20+.
+`scikit-learn==1.4.2` and `numpy==1.26.4` have no wheels for the newest Python releases.
 
 ### 1. Backend (port 8000)
 
@@ -97,6 +98,68 @@ cd backend
 pip install pytest httpx
 pytest
 ```
+
+## Deploying
+
+The backend runs on **Render** and the frontend on **Vercel**. `render.yaml` at the repo root is a
+Render Blueprint that creates both the API web service and its Postgres database.
+
+### Backend on Render
+
+1. In Render, choose **New -> Blueprint** and select this repository. Render reads `render.yaml`:
+   - web service `endosignal-api`, root `backend`, build `pip install -r requirements.txt`
+   - start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`: **one worker only**, because the
+     USSD/SMS replay and rate-limit memory is per process
+   - health check `/api/health`
+   - Postgres database `endosignal-db`, wired to `DATABASE_URL`
+2. Python is pinned by `backend/.python-version` (`3.11.9`). If Render ignores it, set the env var
+   `PYTHON_VERSION=3.11.9` on the service instead.
+3. Fill in the variables marked `sync: false` when Render asks:
+
+| Variable | Value |
+|---|---|
+| `CLINICIAN_KEY` | a long random secret (not `demo123`) |
+| `FRONTEND_URL` | your Vercel URL, e.g. `https://endosignal.vercel.app` (CORS) |
+| `USSD_ENABLED`, `SMS_ENABLED` | `true` to mount the channel routers |
+| `AT_USERNAME` | `sandbox` (any other value is refused) |
+| `AT_API_KEY` | your Africa's Talking **sandbox** API key |
+| `AT_SHORTCODE` | your sandbox SMS shortcode |
+| `USSD_SERVICE_CODE` | e.g. `*384*1234#` |
+
+Notes:
+
+- **Use Render Postgres, not SQLite.** Render's disk is wiped on every deploy and restart, so a
+  SQLite file loses every assessment. Render's `postgres://` / `postgresql://` URLs are rewritten
+  to `postgresql+psycopg://` automatically (only psycopg v3 is installed).
+- **Free-tier sleep.** A free Render instance sleeps after about 15 minutes without traffic and
+  takes longer to wake than Africa's Talking waits for a USSD reply (about 20 s), so the first
+  dial fails. Use a paid instance, or open `https://<service>.onrender.com/api/health` a minute
+  before a demo.
+- `model.joblib` is committed, so the service does not train at build time.
+
+### Frontend on Vercel
+
+1. Import the repo in Vercel and set the **root directory** to `frontend`.
+2. Set `NEXT_PUBLIC_API_URL=https://<service>.onrender.com` (no trailing slash). Leave
+   `NEXT_PUBLIC_USE_MOCKS` unset or `false`.
+3. After the first deploy, put the Vercel URL in the backend's `FRONTEND_URL` and redeploy the
+   backend, or the browser will block API calls (CORS).
+
+### Africa's Talking callbacks
+
+In the Africa's Talking **sandbox** dashboard, point the callbacks at the Render URL (no ngrok needed):
+
+| Where in the sandbox | URL |
+|---|---|
+| USSD -> service code callback | `https://<service>.onrender.com/api/channels/ussd` |
+| SMS -> SMS Callback URLs -> Incoming Messages | `https://<service>.onrender.com/api/channels/sms/incoming` |
+| SMS -> SMS Callback URLs -> Delivery Reports | `https://<service>.onrender.com/api/channels/sms/delivery` |
+
+Leave `CHANNELS_WEBHOOK_SECRET` **unset**: Africa's Talking cannot send the `X-Webhook-Secret`
+header, so setting it makes every callback fail with 401.
+
+This deployment is still **sandbox only**. Use the Africa's Talking simulator to test; real phones
+are not reached, and going live needs a production account and Data Protection Act registration.
 
 ## Documentation
 

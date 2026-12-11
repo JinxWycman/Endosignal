@@ -11,8 +11,8 @@ Dial code -> USSD: register / login / menu
 
 ## Dependencies
 
-Add these to the backend requirements: `fastapi uvicorn sqlalchemy africastalking`
-(`pytest httpx` for tests). The code needs Python 3.10 or newer.
+All in `backend/requirements.txt` (`pytest httpx` for tests). Python 3.11.9 is pinned in
+`backend/.python-version`.
 
 ## Environment variables
 
@@ -33,35 +33,37 @@ The code reads real environment variables, not a `.env` file. Never commit the A
 3. **USSD code:** USSD -> Service Codes -> create a channel. Note the code, e.g. `*384*1234#`.
 4. **SMS shortcode:** SMS -> Short Codes -> create one.
 
-## Run locally (PowerShell)
+## Run
+
+The channels run inside the main backend (`app.main`); there is no separate dev server.
+The usual setup is the Render deployment (see "Deploying" in the root README): set the variables
+above on the Render service, plus `USSD_ENABLED=true` and `SMS_ENABLED=true`.
+
+To run locally (PowerShell):
 
 ```powershell
 cd backend
-python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install fastapi uvicorn sqlalchemy africastalking pytest httpx
+pip install -r requirements.txt
+$env:USSD_ENABLED = "true"
+$env:SMS_ENABLED = "true"
 $env:AT_USERNAME = "sandbox"
 $env:AT_API_KEY = "<your sandbox key>"
 $env:AT_SHORTCODE = "<your shortcode>"
 $env:USSD_SERVICE_CODE = "<your ussd code>"
-python -m app.channels.dev_server
+uvicorn app.main:app --port 8000
 ```
 
-In a second terminal:
-
-```powershell
-ngrok http 8000
-```
+Africa's Talking can only call a public https address, so a local server needs a tunnel; the
+deployed Render URL avoids that.
 
 ## Callback URLs
 
-Use your ngrok https address:
-
 | Where in the sandbox | URL |
 |---|---|
-| USSD service code callback | `https://<ngrok>/api/channels/ussd` |
-| SMS -> SMS Callback URLs -> Incoming Messages | `https://<ngrok>/api/channels/sms/incoming` |
-| SMS -> SMS Callback URLs -> Delivery Reports | `https://<ngrok>/api/channels/sms/delivery` |
+| USSD service code callback | `https://<service>.onrender.com/api/channels/ussd` |
+| SMS -> SMS Callback URLs -> Incoming Messages | `https://<service>.onrender.com/api/channels/sms/incoming` |
+| SMS -> SMS Callback URLs -> Delivery Reports | `https://<service>.onrender.com/api/channels/sms/delivery` |
 
 ## Try it in the simulator
 
@@ -88,15 +90,16 @@ They use a temporary database, a fake assessment and capture SMS instead of send
 
 ## Merge checklist
 
-- [ ] Backend provides `app.db` (`get_db`, `SessionLocal`, `engine`, `Base`), `app.questions.QUESTIONS`
+- [x] Backend provides `app.db` (`get_db`, `SessionLocal`, `engine`, `Base`), `app.questions.QUESTIONS`
       and `app.services.assessment.run_assessment(db, channel, answers, red_flags, phone)`.
-- [ ] `run_assessment` is a normal (not `async`) function and **accepts empty `answers` when a red
+- [x] `run_assessment` is a normal (not `async`) function and **accepts empty `answers` when a red
       flag is true** (urgent early exit).
-- [ ] Delete `_stubs.py`, `dev_server.py` and `_dev.db`.
-- [ ] `main.py` mounts `ussd.router` at `/api/channels/ussd` and `sms.router` at `/api/channels/sms`.
+- [x] Delete `_stubs.py`, `dev_server.py` and `_dev.db` (and the `try/except ImportError` fallbacks).
+- [x] `main.py` mounts `ussd.router` at `/api/channels/ussd` and `sms.router` at `/api/channels/sms`.
       The channel tables are created on first use.
-- [ ] Set `USSD_ENABLED=true` and `SMS_ENABLED=true`.
-- [ ] Start the backend and check there is no "using _stubs" or "FAKE" warning in the log.
+- [x] Set `USSD_ENABLED=true` and `SMS_ENABLED=true`.
+- [x] Start the backend and check there is no "using _stubs" or "FAKE" warning in the log
+      (the stubs are gone, so these warnings can no longer appear).
 - [ ] Complete a check started by USSD and confirm it appears in the clinician queue.
 
 ## Known limits

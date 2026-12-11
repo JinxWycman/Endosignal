@@ -1,16 +1,11 @@
 """Channel-owned tables, all prefixed endo_."""
 
-import logging
 import threading
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import JSON, Column, DateTime, Index, Integer, String, text
 
-try:
-    from app.db import Base, SessionLocal, engine, get_db
-except ImportError:
-    logging.getLogger("endosignal.channels").warning("app.db not found: using _stubs database")
-    from ._stubs import Base, SessionLocal, engine, get_db
+from app.db import Base, SessionLocal, engine, get_db
 
 SESSION_TTL = timedelta(hours=24)
 

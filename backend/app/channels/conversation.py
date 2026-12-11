@@ -13,15 +13,9 @@ from .flows import (
     LEVEL_NAMES, NEXT_STEP, RED_FLAG_KEYS, SYMPTOM_FLOW, INVALID_HINT,
     first_message, format_question, parse_reply, sms_text,
 )
-from .models import EndoPatient, EndoSmsSession, utcnow
+from app.services.assessment import run_assessment
 
-try:
-    from app.services.assessment import run_assessment
-except ImportError:
-    logging.getLogger("endosignal.channels").warning(
-        "app.services.assessment not found: using the FAKE _stubs assessment"
-    )
-    from ._stubs import run_assessment
+from .models import EndoPatient, EndoSmsSession, utcnow
 
 logger = logging.getLogger("endosignal.channels")
 

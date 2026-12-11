@@ -6,10 +6,7 @@ Keep texts plain ASCII: other characters shrink an SMS from 160 to 70 characters
 import re
 from typing import Any, Optional, Union
 
-try:
-    from app.questions import QUESTIONS
-except ImportError:
-    from ._stubs import QUESTIONS
+from app.questions import QUESTIONS
 
 SMS_LIMIT = 160
 
