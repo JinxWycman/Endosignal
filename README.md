@@ -19,7 +19,7 @@ Clinician dashboard (Next.js) ◄── FastAPI
 1. **Red-flag rules run first.** Four urgent symptoms (sudden severe pain, pain with a missed period, fever with pelvic pain, heavy bleeding with dizziness) mark the check **urgent** and skip the model.
 2. **Otherwise the model scores the answers.** A scikit-learn logistic regression uses 13 symptom and history features and returns a probability, banded as **low** (< 0.35), **moderate** (0.35 to 0.60) or **high** (≥ 0.60).
 3. **SHAP explains the score.** The top contributing factors are shown to the patient and the clinician.
-4. **Each check gets a reference code** (e.g. `ES-7KQ2`). The patient can open their result or download a PDF report with it, and clinicians review it in the queue.
+4. **Each check gets a reference code** (e.g. `ES-7KQ2-M4HD`). The patient can open their result or download a PDF report with it, and clinicians review it in the queue.
 
 ## Features
 
@@ -89,7 +89,8 @@ cp .env.example .env.local       # set NEXT_PUBLIC_USE_MOCKS=true to run without
 npm run dev
 ```
 
-Open http://localhost:3000. The clinician dashboard is at `/clinician` (demo key: `demo123`).
+Open http://localhost:3000. The clinician dashboard is at `/clinician`. Use a personal key from
+`python create_clinician.py "Your Name"`, or the shared demo key `demo123` when the backend has `DEMO_MODE=true`.
 
 ### 3. Tests
 
@@ -118,7 +119,8 @@ Render Blueprint that creates both the API web service and its Postgres database
 
 | Variable | Value |
 |---|---|
-| `CLINICIAN_KEY` | a long random secret (not `demo123`) |
+| `CLINICIAN_KEY` | a long random secret (not `demo123`); only used when `DEMO_MODE=true` |
+| `DEMO_MODE` | `false` for real use: clinicians then need personal keys (`python create_clinician.py` in the Render shell) |
 | `FRONTEND_URL` | your Vercel URL, e.g. `https://endosignal.vercel.app` (CORS) |
 | `USSD_ENABLED`, `SMS_ENABLED` | `true` to mount the channel routers |
 | `AT_USERNAME` | `sandbox` (any other value is refused) |

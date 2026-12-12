@@ -268,15 +268,83 @@ def test_incoming_accepts_json(h):
     assert h.sessions()[0].current_step == 1
 
 
+def _store_assessment(h, ref_code, phone=None):
+    """A minimal real assessments row in the harness database."""
+    from app.models import Assessment
+    Assessment.__table__.create(bind=h.db.kw["bind"], checkfirst=True)
+    with h.db() as db:
+        db.add(Assessment(ref_code=ref_code, channel="ussd", answers={}, red_flags={},
+                          urgent=False, urgent_reasons=[], level="high", probability=0.8,
+                          top_factors=[], advice="x", clinician_suggestions=[], phone=phone))
+        db.commit()
+
+
 def test_send_ref_code(h):
+    _store_assessment(h, "ES-7KQ2-ABCD")
     ok = h.client.post("/api/channels/sms/send",
-                       json={"ref_code": "ES-7KQ2", "phone": "0711 000 000"})
+                       json={"ref_code": "es7kq2abcd", "phone": "0711 000 000"})
     assert ok.json() == {"status": "queued"}
-    assert h.sent[0][0] == PHONE and "ES-7KQ2" in h.last_sms()
+    assert h.sent[0][0] == PHONE and "ES-7KQ2-ABCD" in h.last_sms()
     for body in ({"ref_code": "ES-0000", "phone": PHONE},
-                 {"ref_code": "ES-7KQ2", "phone": "12345"}):
+                 {"ref_code": "ES-7KQ2-ABCD", "phone": "12345"}):
         response = h.client.post("/api/channels/sms/send", json=body)
         assert response.status_code == 422 and isinstance(response.json()["detail"], str)
+    # A well-formed code that does not exist is refused before anything is queued.
+    missing = h.client.post("/api/channels/sms/send", json={"ref_code": "ES-ZZZZ-ZZZZ", "phone": PHONE})
+    assert missing.status_code == 404 and len(h.sent) == 1
+
+
+def test_send_ref_code_rate_limits(h):
+    _store_assessment(h, "ES-7KQ2-ABCD")
+    body = {"ref_code": "ES-7KQ2-ABCD", "phone": PHONE}
+    codes = [h.client.post("/api/channels/sms/send", json=body).status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]  # 3 per phone per hour
+    other = {"ref_code": "ES-7KQ2-ABCD", "phone": "0722000000"}
+    codes = [h.client.post("/api/channels/sms/send", json=other).status_code for _ in range(2)]
+    assert codes == [200, 429]  # 5 per IP per minute (4 calls already made)
+    limited = h.client.post("/api/channels/sms/send", json=other)
+    assert "Retry-After" in limited.headers and isinstance(limited.json()["detail"], str)
+
+
+def test_pin_lockout_survives_restart(h):
+    h.register()
+    for attempt in range(4):
+        assert h.ussd("2*0000", f"w{attempt}") == "END Incorrect PIN."
+    locked = h.ussd("2*0000", "w4")
+    assert "locked for 30 minutes" in locked and "temporary" in locked
+    ussd.reset_memory()  # a restart clears memory, not the lock
+    assert "locked" in h.ussd("2", "w5")
+    assert "locked" in h.ussd("2*1234", "w6")  # even the right PIN
+    with h.db() as db:  # 30 minutes later
+        row = db.query(models.EndoPinAttempt).one()
+        row.locked_until = models.utcnow() - __import__("datetime").timedelta(seconds=1)
+        db.commit()
+    assert h.ussd("2*1234", "w7").startswith("CON ENDOSIGNAL Menu")
+
+
+def test_correct_pin_resets_wrong_count(h):
+    h.register()
+    for attempt in range(4):
+        h.ussd("2*0000", f"a{attempt}")
+    assert h.ussd("2*1234", "ok").startswith("CON")
+    for attempt in range(4):
+        assert h.ussd("2*0000", f"b{attempt}") == "END Incorrect PIN."
+
+
+def test_delete_my_data(h):
+    h.register()
+    _store_assessment(h, "ES-7KQ2-ABCD", phone=PHONE)
+    assert "3. Delete my data" in h.ussd("2*1234", "d1")
+    assert h.ussd("2*1234*3", "d2").startswith("CON Delete your registration")
+    assert h.ussd("2*1234*3*2", "d3") == "END Thank you for using ENDOSIGNAL."
+    assert h.ussd("2*1234*3*1", "d4").startswith("END Your data has been deleted")
+    from app.models import Assessment
+    with h.db() as db:
+        assert db.query(models.EndoPatient).count() == 0
+        assert db.query(models.EndoSmsSession).count() == 0
+        kept = db.query(Assessment).one()  # anonymised, kept for statistics
+        assert kept.phone is None and kept.ref_code == "ES-7KQ2-ABCD"
+    assert h.ussd("2", "d5") == "END Phone not registered. Dial again and choose 1 to register."
 
 
 def test_webhook_secret(h, monkeypatch):
@@ -295,7 +363,7 @@ def test_text_lengths(h):
             message = flows.INVALID_HINT[lang] + flows.format_question(step, lang)
             assert len(message) <= 160 and message.isascii(), message
         for key, text in ussd_menu._SCREENS[lang].items():
-            shown = text.format(level="Moderate", ref="ES-7KQ2")[4:]
+            shown = text.format(level="Moderate", ref="ES-7KQ2-ABCD")[4:]
             assert len(shown) <= 182, (lang, key, len(shown))
 
 

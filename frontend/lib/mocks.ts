@@ -9,7 +9,7 @@ const NOT_DX = " This is not a diagnosis.";
 
 export const mockResults: AssessmentResult[] = [
   {
-    ref_code: "ES-7KQ2", channel: "web", created_at: "2026-12-04T19:10:00Z", urgent: false, urgent_reasons: [], level: "high", probability: 0.78,
+    ref_code: "ES-7KQ2-M4HD", channel: "web", created_at: "2026-12-04T19:10:00Z", urgent: false, urgent_reasons: [], level: "high", probability: 0.78,
     top_factors: [
       { feature: "disabling_period_pain", label: "Period pain that stops daily activities", impact: 0.61 },
       { feature: "chronic_pain_level", label: "Usual pelvic or period pain level", impact: 0.48 },
@@ -21,13 +21,13 @@ export const mockResults: AssessmentResult[] = [
     answers: highAnswers, red_flags: noFlags, status: "new",
   },
   {
-    ref_code: "ES-L9M4", channel: "web", created_at: "2026-12-04T18:25:00Z", urgent: false, urgent_reasons: [], level: "low", probability: 0.21,
+    ref_code: "ES-L9M4-T2XA", channel: "web", created_at: "2026-12-04T18:25:00Z", urgent: false, urgent_reasons: [], level: "low", probability: 0.21,
     top_factors: [{ feature: "bloating_or_nausea", label: "Bloating or nausea around periods", impact: 0.12 }],
     advice: "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician." + NOT_DX,
     clinician_suggestions: [], answers: lowAnswers, red_flags: noFlags, status: "reviewed",
   },
   {
-    ref_code: "ES-U2P8", channel: "ussd", created_at: "2026-12-04T20:02:00Z", urgent: true,
+    ref_code: "ES-U2P8-K7RC", channel: "ussd", created_at: "2026-12-04T20:02:00Z", urgent: true,
     urgent_reasons: ["Sudden severe pelvic pain (possible surgical emergency)", "Heavy bleeding with dizziness (possible haemorrhage)"],
     level: "urgent", probability: null, top_factors: [],
     advice: "Some of your answers need urgent attention. Please go to the nearest health facility today." + NOT_DX,
@@ -50,9 +50,9 @@ export const mockQueue: AssessmentResult[] = [
   mockResults[2],
   mockResults[0],
   { ...mockResults[0], ref_code: "ES-3XV7", channel: "ussd", created_at: "2026-12-04T16:30:00Z", probability: 0.69, status: "referred" },
-  { ...mockResults[0], ref_code: "ES-C5JK", channel: "ussd", created_at: "2026-12-04T14:10:00Z", probability: 0.64 },
-  moderate(mockResults[1], { ref_code: "ES-M7QX", created_at: "2026-12-03T20:45:00Z", probability: 0.52, status: "reviewed" }),
-  moderate(mockResults[1], { ref_code: "ES-A4RN", channel: "ussd", created_at: "2026-12-04T17:40:00Z", probability: 0.48, status: "new" }),
+  { ...mockResults[0], ref_code: "ES-C5JK-W8EB", channel: "ussd", created_at: "2026-12-04T14:10:00Z", probability: 0.64 },
+  moderate(mockResults[1], { ref_code: "ES-M7QX-N3PL", created_at: "2026-12-03T20:45:00Z", probability: 0.52, status: "reviewed" }),
+  moderate(mockResults[1], { ref_code: "ES-A4RN-H6ZV", channel: "ussd", created_at: "2026-12-04T17:40:00Z", probability: 0.48, status: "new" }),
   mockResults[1],
-  { ...mockResults[1], ref_code: "ES-D2FH", created_at: "2026-12-04T13:20:00Z", probability: 0.17, status: "new" },
+  { ...mockResults[1], ref_code: "ES-D2FH-Q5YG", created_at: "2026-12-04T13:20:00Z", probability: 0.17, status: "new" },
 ];

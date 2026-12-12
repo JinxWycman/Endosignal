@@ -76,7 +76,7 @@ SMS commands: `START`, `STOP`, `STATUS` (or `RESULT`), `HELP`.
 
 ## For the web team
 
-`POST /api/channels/sms/send` with JSON `{"ref_code": "ES-7KQ2", "phone": "0711000000"}`
+`POST /api/channels/sms/send` with JSON `{"ref_code": "ES-7KQ2-M4HD", "phone": "0711000000"}`
 returns `{"status": "queued"}` (accepted, not confirmed delivered), or 422 `{"detail": "..."}`.
 
 ## Tests
@@ -105,9 +105,11 @@ They use a temporary database, a fake assessment and capture SMS instead of send
 ## Known limits
 
 - Replay, duplicate and rate-limit memory is per process: run one backend worker.
-- No limit on wrong PIN attempts across dials.
-- `/sms/send` is open and does not check that the ref code exists. Add a rate limit before any
-  use outside the sandbox.
+- 5 wrong PINs lock a phone for 30 minutes (table `endo_pin_attempts`, survives restarts).
+  The same lockout applies to the web "delete this check" PIN.
+- `/sms/send` returns 404 for an unknown ref code and is rate-limited (5/min per IP, 3/hour per phone).
+- USSD menu option 3, "Delete my data", removes the registration, PIN, SMS sessions and the
+  phone number on past checks; the checks themselves stay, anonymised, for statistics.
 - The invalid-reply count is per symptom check: the third bad reply cancels it.
 - Kiswahili wording needs review by a fluent speaker, ideally a clinician.
 - If the backend question texts are plain ASCII and fit in one SMS they are used;

@@ -13,7 +13,46 @@ import LevelBadge, { levelColor } from "../../../components/LevelBadge";
 import QuickExit from "../../../components/QuickExit";
 import UrgentCard from "../../../components/UrgentCard";
 
-type State = { kind: "loading" } | { kind: "ready"; result: AssessmentResult } | { kind: "missing" } | { kind: "error"; message: string };
+type State = { kind: "loading" } | { kind: "ready"; result: AssessmentResult } | { kind: "missing" } | { kind: "deleted" } | { kind: "error"; message: string };
+
+function DeleteSection({ result, onDeleted }: { result: AssessmentResult; onDeleted: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const needsPin = result.channel === "ussd";
+
+  const remove = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await api.deleteAssessment(result.ref_code, confirm, needsPin ? pin : undefined);
+      onDeleted();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "");
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-slate-500 underline hover:text-plum">{t.deleteTitle}</button>;
+  }
+  return (
+    <section className="w-full rounded-2xl border border-red-100 bg-white p-5 text-left">
+      <h2 className="font-bold text-[#442836]">{t.deleteTitle}</h2>
+      <p className="mt-2 text-sm text-slate-600">{t.deleteBody}</p>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <input value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="ES-XXXX-XXXX" aria-label={t.deleteConfirmLabel} autoComplete="off" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-3 font-mono uppercase" />
+        {needsPin && <input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value)} placeholder="PIN" aria-label={t.deletePinLabel} className="w-28 rounded-xl border border-slate-300 px-4 py-3" />}
+        <button type="button" onClick={remove} disabled={busy || !confirm.trim() || (needsPin && pin.length !== 4)} className="rounded-xl bg-red-700 px-5 py-3 font-bold text-white disabled:opacity-50">{busy ? t.deleting : t.deleteButton}</button>
+      </div>
+      {needsPin && <p className="mt-2 text-xs text-slate-500">{t.deletePinLabel}</p>}
+      {message && <p className="mt-3 text-sm font-semibold text-red-700" role="alert">{message}</p>}
+    </section>
+  );
+}
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -65,6 +104,16 @@ function ResultContent() {
   }, [ref]);
 
   if (state.kind === "loading") return <Shell><p className="p-10 text-center text-slate-600">{t.loadingResult}</p></Shell>;
+  if (state.kind === "deleted") {
+    return (
+      <Shell>
+        <section className="mx-auto mt-10 max-w-lg rounded-3xl border border-rose-100 bg-white p-8 text-center">
+          <h1 className="text-2xl font-bold text-[#442836]" role="status">{t.deleted}</h1>
+          <Link href="/" className="mt-6 inline-block rounded-full bg-plum px-6 py-3 font-bold text-white">ENDOSIGNAL</Link>
+        </section>
+      </Shell>
+    );
+  }
   if (state.kind !== "ready") {
     return (
       <Shell>
@@ -140,6 +189,9 @@ function ResultContent() {
 
       <div className="mt-6 flex justify-center">
         <a href={api.reportUrl(result.ref_code)} target="_blank" rel="noopener noreferrer" className="rounded-full border-2 border-plum bg-white px-6 py-3 font-bold text-plum hover:bg-rose-50">{t.download}</a>
+      </div>
+      <div className="mt-8 flex justify-center">
+        <DeleteSection result={result} onDeleted={() => setState({ kind: "deleted" })} />
       </div>
       <p className="mt-10 text-center text-sm text-slate-500">{t.disclaimer}</p>
     </Shell>

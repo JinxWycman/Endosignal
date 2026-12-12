@@ -3,6 +3,8 @@
 Run from backend/:  python -m pytest tests -q
 Uses a throwaway SQLite database (set in backend/conftest.py); needs model.joblib.
 """
+import re
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -38,7 +40,7 @@ def test_high_assessment_and_lookup():
         assert res.status_code == 201
         body = res.json()
         assert body["level"] == "high" and body["probability"] >= 0.60
-        assert body["ref_code"].startswith("ES-") and len(body["ref_code"]) == 7
+        assert re.fullmatch(r"ES-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}", body["ref_code"])
         assert 0 < len(body["top_factors"]) <= 4
         impacts = [f["impact"] for f in body["top_factors"]]
         assert impacts == sorted(impacts, reverse=True)

@@ -2,6 +2,7 @@
 // no Next.js API routes, rewrites or proxies).
 import { AssessmentRequest, AssessmentResult, ClinicianStatus, Question } from "./types";
 import { mockConfig, mockQueue, mockQuestions, mockResults } from "./mocks";
+import { normaliseRef } from "./ref";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -43,7 +44,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 // Mock mode mirrors the real API, including 401 and 404, so the UI paths are testable.
 const mockDelay = <T,>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(value)), 250));
-const mockFind = (ref: string) => mockQueue.find((item) => item.ref_code === ref.toUpperCase());
+const mockFind = (ref: string) => mockQueue.find((item) => item.ref_code === normaliseRef(ref));
 
 export const api = {
   getHealth: () => USE_MOCKS ? mockDelay({ status: "ok" }) : request<{ status: string }>("/api/health"),
@@ -58,6 +59,27 @@ export const api = {
     if (!USE_MOCKS) return request<AssessmentResult>(`/api/assessments/${encodeURIComponent(ref)}`);
     const found = mockFind(ref);
     return found ? mockDelay(found) : Promise.reject(apiError("Assessment not found", 404));
+  },
+  // Clinician view of one case (audited as view_case).
+  getClinicianCase: (ref: string, clinicianKey: string) => {
+    if (!USE_MOCKS) {
+      return request<AssessmentResult>(`/api/clinician/assessments/${encodeURIComponent(ref)}`, { headers: { "X-Clinician-Key": clinicianKey } });
+    }
+    const found = mockFind(ref);
+    return found ? mockDelay(found) : Promise.reject(apiError("Assessment not found", 404));
+  },
+  // Patient deletes one check: the ref code typed again, plus the USSD PIN for USSD checks.
+  deleteAssessment: (ref: string, confirmRefCode: string, pin?: string) => {
+    if (!USE_MOCKS) {
+      return request<{ status: string }>(`/api/assessments/${encodeURIComponent(ref)}`, {
+        method: "DELETE", body: JSON.stringify({ confirm_ref_code: confirmRefCode, ...(pin ? { pin } : {}) }),
+      });
+    }
+    const index = mockQueue.findIndex((item) => item.ref_code === normaliseRef(ref));
+    if (index === -1) return Promise.reject(apiError("Assessment not found", 404));
+    if (normaliseRef(confirmRefCode) !== mockQueue[index].ref_code) return Promise.reject(apiError("Type the reference code again to confirm.", 422));
+    mockQueue.splice(index, 1);
+    return mockDelay({ status: "deleted" });
   },
   getQueue: (clinicianKey: string, status?: ClinicianStatus) => {
     if (USE_MOCKS) return mockDelay(status ? mockQueue.filter((item) => item.status === status) : mockQueue);

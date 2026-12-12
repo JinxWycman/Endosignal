@@ -73,3 +73,10 @@ class AssessmentResult(BaseModel):
 
 class StatusUpdate(BaseModel):
     status: Status
+
+
+class DeleteRequest(BaseModel):
+    """Body of DELETE /api/assessments/{ref}."""
+
+    confirm_ref_code: str = Field(..., max_length=20)
+    pin: Optional[str] = Field(None, max_length=8)

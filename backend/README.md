@@ -112,15 +112,59 @@ curl -X POST http://localhost:8000/api/assessments \
 
 ### Get Assessment by Ref Code
 
+Codes look like `ES-7KQ2-M4HD` (any case, dashes optional). Old 4-character codes
+(`ES-7KQ2`) still work.
+
 ```bash
-curl http://localhost:8000/api/assessments/ES-7KQ2
+curl http://localhost:8000/api/assessments/ES-7KQ2-M4HD
 ```
+
+### Delete an Assessment (patient)
+
+The ref code must be typed again to confirm. A check made by USSD also needs that phone's
+USSD PIN (5 wrong PINs lock it for 30 minutes).
+
+```bash
+curl -X DELETE http://localhost:8000/api/assessments/ES-7KQ2-M4HD \
+  -H "Content-Type: application/json" \
+  -d '{"confirm_ref_code": "ES-7KQ2-M4HD"}'
+# {"status":"deleted"}; 422 wrong confirmation, 403 missing/wrong PIN, 429 locked
+```
+
+### Rate limits
+
+In memory, per process (run **one** worker), per client IP. Over the limit: 429
+`{"detail": "..."}` with a `Retry-After` header.
+
+| Endpoint | Limit |
+|---|---|
+| `GET /api/assessments/{ref}`, `/report.pdf`, `DELETE /api/assessments/{ref}` | 30 per minute (shared) |
+| `POST /api/assessments` | 10 per minute |
+| `POST /api/channels/sms/send` | 5 per minute per IP, and 3 per hour per phone |
+
+Behind a proxy set `TRUSTED_PROXY_HOPS` (Render: `1`) so the client IP comes from
+`X-Forwarded-For`.
 
 ### Download PDF Report
 
 ```bash
-curl http://localhost:8000/api/assessments/ES-7KQ2/report.pdf --output report.pdf
+curl http://localhost:8000/api/assessments/ES-7KQ2-M4HD/report.pdf --output report.pdf
 ```
+
+### Clinician accounts
+
+Each clinician gets a personal key, sent as the same `X-Clinician-Key` header:
+
+```bash
+python create_clinician.py "Dr Jane Doe" --facility "Demo County Hospital A"
+# prints the key ONCE, e.g. 3f9c1a2b.<secret>; only a PBKDF2 hash is stored
+python create_clinician.py --deactivate 3
+```
+
+The shared `CLINICIAN_KEY` (`demo123` below) works only when `DEMO_MODE=true`.
+Every clinician action is written to `audit_events` (`view_queue`, `view_case`,
+`update_status`, with the ref code and time; never answers or phone numbers).
+Events from the demo key have `clinician_id` null.
 
 ### Clinician Queue
 
@@ -136,7 +180,10 @@ curl "http://localhost:8000/api/clinician/queue?status=new&limit=20" \
 ### Update Assessment Status
 
 ```bash
-curl -X PATCH http://localhost:8000/api/clinician/assessments/ES-7KQ2 \
+# One case (audited as view_case)
+curl http://localhost:8000/api/clinician/assessments/ES-7KQ2-M4HD -H "X-Clinician-Key: demo123"
+
+curl -X PATCH http://localhost:8000/api/clinician/assessments/ES-7KQ2-M4HD \
   -H "Content-Type: application/json" \
   -H "X-Clinician-Key: demo123" \
   -d '{"status": "reviewed"}'
@@ -201,7 +248,9 @@ from app.db import get_db
 | Variable | Default | Description |
 |---|---|---|
 | `DATABASE_URL` | SQLite file `backend/endosignal.db` | Postgres or SQLite URL. Empty also means SQLite. `postgres://` and `postgresql://` are rewritten to `postgresql+psycopg://` |
-| `CLINICIAN_KEY` | `demo123` | Secret key for clinician endpoints |
+| `CLINICIAN_KEY` | `demo123` | Shared demo key for clinician endpoints. Accepted only when `DEMO_MODE=true` |
+| `DEMO_MODE` | `false` | `true` allows the shared `CLINICIAN_KEY`. Otherwise clinicians need personal keys (`create_clinician.py`) |
+| `TRUSTED_PROXY_HOPS` | `0` | Proxies in front of the app that append to `X-Forwarded-For` (Render: `1`). Used for per-IP rate limits |
 | `SMS_ENABLED` | `false` | Enable SMS channel router |
 | `USSD_ENABLED` | `false` | Enable USSD channel router |
 | `FRONTEND_URL` | empty | Deployed frontend URL, added to the CORS allow-list |

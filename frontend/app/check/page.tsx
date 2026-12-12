@@ -32,6 +32,7 @@ export default function CheckPage() {
   const [answers, setAnswers] = useState<Record<string, Value>>({});
   const [showErrors, setShowErrors] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
 
   // The API is the source of truth for wording; the bundled copy is a fallback.
@@ -58,6 +59,10 @@ export default function CheckPage() {
   };
 
   const submit = async () => {
+    if (!agreed) {
+      setError(t.privacyRequired);
+      return;
+    }
     const firstMissing = sections.findIndex((name) => questions.some((q) => q.section === name && !isValid(q, answers[q.key])));
     if (firstMissing !== -1) {
       setSectionIndex(firstMissing);
@@ -112,6 +117,16 @@ export default function CheckPage() {
               />
             ))}
           </div>
+          {isLast && (
+            <div className="mt-8 rounded-2xl border border-rose-100 bg-rose-50/60 p-4">
+              <h2 className="font-bold text-[#442836]">{t.privacyTitle}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-700">{t.privacyBody}</p>
+              <label className="mt-3 flex gap-2 text-sm font-semibold text-slate-800">
+                <input type="checkbox" checked={agreed} onChange={(event) => { setAgreed(event.target.checked); setError(""); }} />
+                {t.privacyAgree}
+              </label>
+            </div>
+          )}
           {error && <p className="mt-6 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
         </section>
         <div className="mt-5 flex justify-between gap-3">

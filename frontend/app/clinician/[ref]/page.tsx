@@ -44,10 +44,15 @@ function CaseContent() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    api.getAssessment(ref)
+    const key = getClinicianKey();
+    if (!key) return; // ClinicianGuard sends the user to sign in
+    api.getClinicianCase(ref, key)
       .then((result) => setState({ kind: "ready", result }))
-      .catch((err) => setState(errorStatus(err) === 404 ? { kind: "missing" } : { kind: "error", message: err instanceof Error ? err.message : "Unable to load case." }));
-  }, [ref]);
+      .catch((err) => {
+        if (errorStatus(err) === 401) signOut(router);
+        else setState(errorStatus(err) === 404 ? { kind: "missing" } : { kind: "error", message: err instanceof Error ? err.message : "Unable to load case." });
+      });
+  }, [ref, router]);
 
   const updateStatus = async (status: ClinicianStatus) => {
     const key = getClinicianKey();

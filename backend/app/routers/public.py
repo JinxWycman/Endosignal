@@ -3,12 +3,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.channels import models as channel_models
+from app.channels.conversation import find_patient
+from app.channels.lockout import check_pin
 from app.db import get_db
 from app.models import Assessment
 from app.questions import QUESTIONS
-from app.schemas import AssessmentRequest, AssessmentResult
+from app.schemas import AssessmentRequest, AssessmentResult, DeleteRequest
 from app.services.assessment import run_assessment, to_result
 from app.services.ml import ModelUnavailable
+from app.services.privacy import delete_assessment
+from app.services.ratelimit import create_limiter, limit, lookup_limiter
+from app.services.refcode import normalise_ref
 from app.services.report import build_pdf
 
 router = APIRouter()
@@ -23,8 +29,9 @@ def set_config_flags(sms: bool, ussd: bool) -> None:
 
 
 def _find(db: Session, ref_code: str) -> Assessment:
-    """Case-insensitive lookup; 404 if missing."""
-    row = db.query(Assessment).filter(Assessment.ref_code == ref_code.strip().upper()).first()
+    """Accepts any case, with or without the dashes; 404 if missing or not a ref code."""
+    ref = normalise_ref(ref_code)
+    row = db.query(Assessment).filter(Assessment.ref_code == ref).first() if ref else None
     if not row:
         raise HTTPException(status_code=404, detail="Assessment not found")
     return row
@@ -45,7 +52,8 @@ def questions() -> list[dict]:
     return QUESTIONS
 
 
-@router.post("/assessments", status_code=201, response_model=AssessmentResult)
+@router.post("/assessments", status_code=201, response_model=AssessmentResult,
+             dependencies=[Depends(limit(create_limiter))])
 def create_assessment(body: AssessmentRequest, db: Session = Depends(get_db)):
     try:
         return run_assessment(
@@ -58,12 +66,13 @@ def create_assessment(body: AssessmentRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-@router.get("/assessments/{ref_code}", response_model=AssessmentResult)
+@router.get("/assessments/{ref_code}", response_model=AssessmentResult,
+            dependencies=[Depends(limit(lookup_limiter))])
 def get_assessment(ref_code: str, db: Session = Depends(get_db)):
     return to_result(_find(db, ref_code))
 
 
-@router.get("/assessments/{ref_code}/report.pdf")
+@router.get("/assessments/{ref_code}/report.pdf", dependencies=[Depends(limit(lookup_limiter))])
 def get_report(ref_code: str, db: Session = Depends(get_db)):
     row = _find(db, ref_code)
     return Response(
@@ -71,3 +80,25 @@ def get_report(ref_code: str, db: Session = Depends(get_db)):
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="endosignal-{row.ref_code}.pdf"'},
     )
+
+
+@router.delete("/assessments/{ref_code}", dependencies=[Depends(limit(lookup_limiter))])
+def delete_one(ref_code: str, body: DeleteRequest, db: Session = Depends(get_db)) -> dict:
+    """Delete one check. The ref code must be typed again to confirm; a check made by
+    USSD also needs that phone's PIN (with the same lockout as USSD login)."""
+    row = _find(db, ref_code)
+    if normalise_ref(body.confirm_ref_code) != row.ref_code:
+        raise HTTPException(status_code=422, detail="Type the reference code again to confirm.")
+    if row.phone:
+        channel_models.init_channel_tables()
+        patient = find_patient(db, row.phone)
+        if patient:
+            if not body.pin:
+                raise HTTPException(status_code=403, detail="Enter your USSD PIN to delete this check.")
+            outcome = check_pin(db, patient, body.pin)
+            if outcome == "locked":
+                raise HTTPException(status_code=429, detail="Too many wrong PINs. Try again in 30 minutes.")
+            if outcome == "wrong":
+                raise HTTPException(status_code=403, detail="Incorrect PIN.")
+    delete_assessment(db, row)
+    return {"status": "deleted"}

@@ -19,7 +19,10 @@ from .conversation import (
     active_session, find_patient, last_result, phone_lock, send_first_question, start_session,
 )
 from .models import EndoPatient, EndoSmsSession, utcnow
-from .security import hash_pin, read_fields, require_webhook_secret, verify_pin
+from app.services.privacy import forget_patient
+
+from .lockout import check_pin, is_locked
+from .security import hash_pin, read_fields, require_webhook_secret
 from .ussd_menu import CHOOSE_LANGUAGE, LANGUAGES, screen
 
 logger = logging.getLogger("endosignal.channels")
@@ -140,20 +143,33 @@ def _login(
     db: Session, patient: EndoPatient | None, session_id: str,
     parts: list[str], background: BackgroundTasks,
 ) -> str:
-    """2 * PIN * menu choice"""
+    """2 * PIN * menu choice [* confirm]"""
     if not patient:
         return screen("en", "not_registered")
     lang = patient.lang
     if len(parts) == 1:
-        return screen(lang, "enter_pin")
-    if not verify_pin(parts[1], patient.pin_hash):
-        return screen(lang, "wrong_pin")
+        return screen(lang, "locked" if is_locked(db, patient.phone) else "enter_pin")
+    outcome = check_pin(db, patient, parts[1])
+    if outcome != "ok":
+        return screen(lang, "locked" if outcome == "locked" else "wrong_pin")
     if len(parts) == 2:
         return screen(lang, "menu")
+
+    choice = parts[2]
+    if choice == "3":  # 2 * PIN * 3 * (1 delete | 2 cancel)
+        if len(parts) == 3:
+            return screen(lang, "delete_confirm")
+        if len(parts) == 4 and parts[3] == "1":
+            phone = patient.phone  # the row is gone after forget_patient
+            forget_patient(db, phone)
+            logger.info("Patient data deleted for %s", at_client.mask_phone(phone))
+            return screen(lang, "deleted")
+        if len(parts) == 4 and parts[3] == "2":
+            return screen(lang, "goodbye")
+        return screen(lang, "invalid")
     if len(parts) > 3:
         return screen(lang, "invalid")
 
-    choice = parts[2]
     if choice == "1":
         if _handled_before(db, session_id):
             return screen(lang, "started")

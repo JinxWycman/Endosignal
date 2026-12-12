@@ -17,6 +17,11 @@ services:
           property: connectionString
       - key: CLINICIAN_KEY
         sync: false
+      - key: DEMO_MODE
+        sync: false
+      # Render's proxy appends the client IP to X-Forwarded-For (used for rate limits).
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       - key: FRONTEND_URL
         sync: false
       - key: USSD_ENABLED

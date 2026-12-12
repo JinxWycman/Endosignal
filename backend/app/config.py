@@ -11,7 +11,13 @@ SQLITE_FALLBACK = f"sqlite:///{(BACKEND_DIR / 'endosignal.db').as_posix()}"
 
 class Settings(BaseSettings):
     DATABASE_URL: str = SQLITE_FALLBACK
+    # The shared demo key. Accepted only when DEMO_MODE is true; real clinicians
+    # get personal keys from create_clinician.py.
     CLINICIAN_KEY: str = "demo123"
+    DEMO_MODE: bool = False
+    # How many proxies in front of the app append to X-Forwarded-For (Render: 1).
+    # 0 = use the socket address. Used to find the client IP for rate limits.
+    TRUSTED_PROXY_HOPS: int = 0
     SMS_ENABLED: bool = False
     USSD_ENABLED: bool = False
     # Optional deployed frontend URL, added to the CORS allow-list.

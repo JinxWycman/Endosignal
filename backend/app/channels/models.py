@@ -55,6 +55,17 @@ class EndoSmsSession(Base):
     updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
 
+class EndoPinAttempt(Base):
+    """Wrong-PIN counter per phone, so the lockout survives restarts."""
+    __tablename__ = "endo_pin_attempts"
+
+    id = Column(Integer, primary_key=True)
+    phone = Column(String(16), unique=True, nullable=False)
+    failed_count = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
 _tables_ready = False
 _tables_lock = threading.Lock()
 
@@ -67,6 +78,7 @@ def init_channel_tables() -> None:
     with _tables_lock:
         if not _tables_ready:
             Base.metadata.create_all(
-                bind=engine, tables=[EndoPatient.__table__, EndoSmsSession.__table__]
+                bind=engine, tables=[EndoPatient.__table__, EndoSmsSession.__table__,
+                        EndoPinAttempt.__table__]
             )
             _tables_ready = True

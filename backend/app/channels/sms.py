@@ -1,10 +1,14 @@
 """SMS webhooks and the "send my ref code" endpoint. Mounted at /api/channels/sms."""
 
 import logging
-import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.models import Assessment
+from app.services.ratelimit import client_ip, sms_ip_limiter, sms_phone_limiter
+from app.services.refcode import normalise_ref
 
 from . import at_client, models
 from .conversation import SMSConversation, find_patient
@@ -13,9 +17,6 @@ from .security import read_fields, require_webhook_secret
 
 logger = logging.getLogger("endosignal.channels")
 router = APIRouter()
-
-REF_PATTERN = r"ES-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}"
-
 
 class SendRequest(BaseModel):
     ref_code: str
@@ -70,13 +71,21 @@ def delivery(fields: dict = Depends(read_fields)) -> dict:
 
 
 @router.post("/send")
-def send(body: SendRequest, background: BackgroundTasks) -> dict:
-    """Called by the web results page. "queued" means accepted, not yet delivered."""
-    ref_code = body.ref_code.strip().upper()
-    if not re.fullmatch(REF_PATTERN, ref_code):
+def send(
+    body: SendRequest, request: Request, background: BackgroundTasks,
+    db: Session = Depends(models.get_db),
+) -> dict:
+    """Called by the web results page. "queued" means accepted, not yet delivered.
+    Rate-limited per IP and per phone; the ref code must exist."""
+    sms_ip_limiter.check(client_ip(request))
+    ref_code = normalise_ref(body.ref_code)
+    if not ref_code:
         raise HTTPException(status_code=422, detail="Invalid reference code")
     phone = at_client.normalise_phone(body.phone)
     if not phone:
         raise HTTPException(status_code=422, detail="Invalid Kenyan phone number")
+    sms_phone_limiter.check(phone)
+    if not db.query(Assessment.id).filter(Assessment.ref_code == ref_code).first():
+        raise HTTPException(status_code=404, detail="Assessment not found")
     background.add_task(send_ref_sms, phone, ref_code)
     return {"status": "queued"}

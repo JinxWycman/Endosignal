@@ -62,6 +62,18 @@ const en = {
   download: "Download report (PDF)",
   disclaimer: "Decision support only. Not a diagnosis. The model was trained on simulated data.",
   created: "Created",
+  // Consent before submitting: what is stored, why, how long, how to delete.
+  privacyTitle: "Before you see your result",
+  privacyBody: "We store your answers, your result and a reference code. We do not ask for your name, and a phone number you give for SMS is only used to send it, never saved. Clinicians use your reference code to review your answers. Your check is kept until you delete it with your reference code on the result page.",
+  privacyAgree: "I understand and agree.",
+  privacyRequired: "Please tick the box to agree before continuing.",
+  deleteTitle: "Delete this check",
+  deleteBody: "This removes your answers and result for good. Type your reference code to confirm.",
+  deleteConfirmLabel: "Reference code",
+  deletePinLabel: "USSD PIN (needed for checks started by USSD)",
+  deleteButton: "Delete my check",
+  deleting: "Deleting…",
+  deleted: "Your check has been deleted.",
 };
 
 type Dictionary = typeof en;
@@ -125,6 +137,18 @@ const sw: Dictionary = {
   download: "Pakua ripoti (PDF)",
   disclaimer: "Kusaidia uamuzi tu. Si utambuzi wa ugonjwa. Modeli ilifunzwa kwa data ya kuigwa.",
   created: "Imeundwa",
+  // NEEDS REVIEW BY A FLUENT CLINICIAN: consent and deletion texts below.
+  privacyTitle: "Kabla ya kuona matokeo yako",
+  privacyBody: "Tunahifadhi majibu yako, matokeo yako na nambari ya kumbukumbu. Hatuombi jina lako, na nambari ya simu unayotoa kwa SMS inatumika kutuma tu, haihifadhiwi. Madaktari hutumia nambari yako ya kumbukumbu kukagua majibu yako. Ukaguzi wako unahifadhiwa hadi uufute kwa nambari yako ya kumbukumbu kwenye ukurasa wa matokeo.",
+  privacyAgree: "Ninaelewa na ninakubali.",
+  privacyRequired: "Tafadhali weka alama kwenye kisanduku kukubali kabla ya kuendelea.",
+  deleteTitle: "Futa ukaguzi huu",
+  deleteBody: "Hii inafuta majibu na matokeo yako kabisa. Andika nambari yako ya kumbukumbu kuthibitisha.",
+  deleteConfirmLabel: "Nambari ya kumbukumbu",
+  deletePinLabel: "PIN ya USSD (inahitajika kwa ukaguzi ulioanzishwa kwa USSD)",
+  deleteButton: "Futa ukaguzi wangu",
+  deleting: "Inafuta…",
+  deleted: "Ukaguzi wako umefutwa.",
 };
 
 export function useT(): Dictionary {

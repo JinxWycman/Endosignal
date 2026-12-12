@@ -7,6 +7,7 @@ import { api, errorStatus } from "../../../lib/api";
 import { AssessmentResult, ClinicianStatus } from "../../../lib/types";
 import ClinicianGuard, { ClinicianHeader, getClinicianKey, signOut } from "../../../components/ClinicianGuard";
 import LevelBadge from "../../../components/LevelBadge";
+import { compactRef } from "../../../lib/ref";
 
 const REFRESH_MS = 15000;
 const TABS = ["all", "new", "reviewed", "referred"] as const;
@@ -57,8 +58,8 @@ function QueueContent() {
     return byStatus;
   }, [all]);
   const visible = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return all.filter((item) => (filter === "all" || item.status === filter) && item.ref_code.toLowerCase().includes(term));
+    const term = compactRef(search);
+    return all.filter((item) => (filter === "all" || item.status === filter) && compactRef(item.ref_code).includes(term));
   }, [all, filter, search]);
 
   const stats: [string, number, string][] = [
@@ -82,7 +83,7 @@ function QueueContent() {
                 <button type="button" onClick={load} className="font-bold text-plum hover:underline">Refresh</button>
               </p>
             </div>
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search ref code (e.g. ES-7KQ2)" aria-label="Search reference code" className="h-11 w-full rounded-xl border border-slate-300 bg-white px-4 md:w-72" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search ref code (e.g. ES-7KQ2-M4HD)" aria-label="Search reference code" className="h-11 w-full rounded-xl border border-slate-300 bg-white px-4 md:w-72" />
           </div>
 
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
