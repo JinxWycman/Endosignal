@@ -112,5 +112,6 @@ They use a temporary database, a fake assessment and capture SMS instead of send
   phone number on past checks; the checks themselves stay, anonymised, for statistics.
 - The invalid-reply count is per symptom check: the third bad reply cancels it.
 - Kiswahili wording needs review by a fluent speaker, ideally a clinician.
-- If the backend question texts are plain ASCII and fit in one SMS they are used;
-  otherwise the short texts in `flows.py` are used.
+- Question wording comes only from `app/questions.py` (`sms_en` / `sms_sw`: the web wording in
+  plain ASCII). `flows.py` holds only the SMS order. `tests/test_wording.py` checks the SMS and
+  web texts match and that every SMS fits in 160 characters.

@@ -25,10 +25,13 @@ export type RedFlags = {
   heavy_bleeding_with_dizziness: boolean;
 };
 
+export type Strength = "a_lot" | "somewhat";
+
 export type TopFactor = {
   feature: string;
   label: string;
-  impact: number;
+  impact: number; // SHAP log-odds: clinician view only
+  strength: Strength; // plain-language strength for patients (impact >= 0.5 = "a_lot")
 };
 
 export type AssessmentResult = {
@@ -52,6 +55,9 @@ export type Question = {
   key: keyof ModelAnswers | keyof RedFlags;
   text_en: string;
   text_sw: string;
+  // Same meaning, plain ASCII, used by the SMS channel.
+  sms_en?: string;
+  sms_sw?: string;
   type: "yesno" | "scale" | "int";
   min: number;
   max: number;

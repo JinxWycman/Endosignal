@@ -17,7 +17,9 @@ Clinician dashboard (Next.js) ◄── FastAPI
 ```
 
 1. **Red-flag rules run first.** Four urgent symptoms (sudden severe pain, pain with a missed period, fever with pelvic pain, heavy bleeding with dizziness) mark the check **urgent** and skip the model.
-2. **Otherwise the model scores the answers.** A scikit-learn logistic regression uses 13 symptom and history features and returns a probability, banded as **low** (< 0.35), **moderate** (0.35 to 0.60) or **high** (≥ 0.60).
+2. **Otherwise the model scores the answers.** A scikit-learn logistic regression uses 13 symptom and history features and returns a probability, banded as **low** (< 0.35), **moderate** (0.35 to 0.60) or **high** (≥ 0.60). The cut-offs are settings
+   (`RISK_LOW_MAX`, `RISK_HIGH_MIN`). Patients see the labels "Lower likelihood", "Moderate likelihood",
+   "Higher likelihood" and "Urgent"; the API keeps `low | moderate | high | urgent`.
 3. **SHAP explains the score.** The top contributing factors are shown to the patient and the clinician.
 4. **Each check gets a reference code** (e.g. `ES-7KQ2-M4HD`). The patient can open their result or download a PDF report with it, and clinicians review it in the queue.
 

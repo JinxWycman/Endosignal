@@ -83,10 +83,10 @@ def test_limits_are_per_ip(client, monkeypatch):
 
 
 def test_rate_limiter_window():
-    limiter = ratelimit.RateLimiter("t", 2, 0.05)
+    limiter = ratelimit.RateLimiter("t", 2, 0.2)
     assert limiter.hit("k") == 0 and limiter.hit("k") == 0 and limiter.hit("k") > 0
     import time
-    time.sleep(0.06)
+    time.sleep(0.3)  # generous: Windows timers tick every ~15 ms
     assert limiter.hit("k") == 0
 
 

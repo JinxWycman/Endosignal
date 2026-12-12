@@ -262,4 +262,6 @@ class SMSConversation:
             self._reply(patient, "urgent", ref=ref)
         else:
             steps = NEXT_STEP.get(patient.lang, NEXT_STEP["en"])
-            self._reply(patient, "result", ref=ref, step=steps.get(level, steps["moderate"]))
+            names = LEVEL_NAMES.get(patient.lang, LEVEL_NAMES["en"])
+            self._reply(patient, "result", ref=ref, step=steps.get(level, steps["moderate"]),
+                        label=names.get(level, level))

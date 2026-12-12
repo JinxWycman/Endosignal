@@ -158,9 +158,9 @@ def test_full_conversation(h):
     assert "Ref ES-7KQ2" in h.last_sms() and "gynaecology review" in h.last_sms()
     assert h.sessions()[0].status == "completed"
     assert h.ussd("2*1234*2", "s9") == (
-        "END Last result: High. Ref ES-7KQ2. Show this code to your clinician.")
+        "END Last result: Higher likelihood. Ref ES-7KQ2. Show this code to your clinician.")
     h.sms("status")
-    assert h.last_sms().startswith("Last result: High. Ref ES-7KQ2")
+    assert h.last_sms().startswith("Last result: Higher likelihood. Ref ES-7KQ2")
 
 
 @pytest.mark.parametrize("position", range(4))
@@ -363,7 +363,7 @@ def test_text_lengths(h):
             message = flows.INVALID_HINT[lang] + flows.format_question(step, lang)
             assert len(message) <= 160 and message.isascii(), message
         for key, text in ussd_menu._SCREENS[lang].items():
-            shown = text.format(level="Moderate", ref="ES-7KQ2-ABCD")[4:]
+            shown = text.format(level="Uwezekano wa wastani", ref="ES-7KQ2-ABCD")[4:]
             assert len(shown) <= 182, (lang, key, len(shown))
 
 

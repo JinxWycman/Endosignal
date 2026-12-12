@@ -10,6 +10,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.questions import QUESTIONS
 from app.schemas import AssessmentResult
+from app.services.assessment import LEVEL_LABELS
 from app.services.ml import FEATURE_LABELS
 from app.services.rules import RED_FLAG_REASONS
 
@@ -33,6 +34,10 @@ CLINICIAN_QUESTIONS = [
     "What can I do now to manage the pain, and when should I come back?",
 ]
 QUESTION_TYPES = {q["key"]: q["type"] for q in QUESTIONS}
+# Patients see words, not log-odds (cut-off: schemas.STRONG_IMPACT).
+STRENGTH_TEXT = {"a_lot": "Raised your result a lot", "somewhat": "Raised your result somewhat"}
+DISCLAIMER = ("Decision support only. This is not a diagnosis. The model was trained on simulated "
+              "data and has not been clinically validated.")
 
 
 def _format_answer(key: str, value) -> str:
@@ -97,7 +102,7 @@ def build_pdf(assessment: AssessmentResult) -> bytes:
     # Result banner
     prob = "" if assessment.probability is None else f" - estimated probability {assessment.probability:.0%}"
     story.append(Paragraph(
-        f"Result: {assessment.level.upper()}{prob}",
+        f"Result: {LEVEL_LABELS.get(assessment.level, assessment.level)}{prob}",
         ParagraphStyle("banner", parent=body, fontName="Helvetica-Bold", fontSize=13,
                        textColor=colors.white, backColor=LEVEL_COLORS.get(assessment.level, PLUM),
                        borderPadding=(6, 8, 6, 8), leading=16),
@@ -116,11 +121,12 @@ def build_pdf(assessment: AssessmentResult) -> bytes:
 
     # Top factors
     if assessment.top_factors:
-        story.append(Paragraph("What raised the estimate most", h2))
-        rows = [["Factor", "Impact (log-odds)"]] + [
-            [f.label, f"+{f.impact:.3f}"] for f in assessment.top_factors
+        story.append(Paragraph("What raised your result", h2))
+        rows = [["Factor", "Effect"]] + [
+            [f.label, STRENGTH_TEXT.get(f.strength, STRENGTH_TEXT["somewhat"])]
+            for f in assessment.top_factors
         ]
-        story.append(_table(rows, [width * 0.78, width * 0.22]))
+        story.append(_table(rows, [width * 0.6, width * 0.4]))
 
     # Answers, in question order with readable labels
     story.append(Paragraph("Answers", h2))
@@ -134,13 +140,21 @@ def build_pdf(assessment: AssessmentResult) -> bytes:
     else:
         story.append(Paragraph("Symptom questions were not asked because an urgent warning sign was reported.", body))
 
+    # Filled from the facility directory in Phase 3; never list facilities by hand here.
+    story.append(Paragraph("Where to get checked", h2))
+    if assessment.urgent:
+        story.append(Paragraph("<b>Go to the nearest health facility today.</b>", body))
+    story.append(Paragraph(
+        "Take this report to a health facility with a clinician or gynaecology service. "
+        "Facility suggestions will appear here in a later version.", body))
+
     story.append(Paragraph("Questions to ask your clinician", h2))
     for i, question in enumerate(CLINICIAN_QUESTIONS, 1):
         story.append(Paragraph(f"{i}. {question}", body))
 
     story.append(Spacer(1, 0.4 * cm))
     story.append(Paragraph(
-        "Decision support only. Not a diagnosis. Model trained on simulated data.",
+        DISCLAIMER,
         ParagraphStyle("disc", parent=body, fontSize=8, textColor=colors.HexColor("#6B7280"),
                        backColor=colors.HexColor("#F9FAFB"), borderPadding=5),
     ))

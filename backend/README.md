@@ -110,6 +110,14 @@ curl -X POST http://localhost:8000/api/assessments \
   }'
 ```
 
+### Explanations: patients vs clinicians
+
+Each item in `top_factors` has `impact` (the SHAP log-odds contribution) and `strength`:
+`"a_lot"` when `impact >= 0.5` (multiplies the odds by about 1.65 or more), otherwise
+`"somewhat"`. Patient screens and the PDF show only the words ("Raised your result a lot /
+somewhat"); the clinician dashboard shows the numbers. The cut-off is `STRONG_IMPACT` in
+`app/schemas.py`.
+
 ### Get Assessment by Ref Code
 
 Codes look like `ES-7KQ2-M4HD` (any case, dashes optional). Old 4-character codes
@@ -250,6 +258,8 @@ from app.db import get_db
 | `DATABASE_URL` | SQLite file `backend/endosignal.db` | Postgres or SQLite URL. Empty also means SQLite. `postgres://` and `postgresql://` are rewritten to `postgresql+psycopg://` |
 | `CLINICIAN_KEY` | `demo123` | Shared demo key for clinician endpoints. Accepted only when `DEMO_MODE=true` |
 | `DEMO_MODE` | `false` | `true` allows the shared `CLINICIAN_KEY`. Otherwise clinicians need personal keys (`create_clinician.py`) |
+| `RISK_LOW_MAX` | `0.35` | Probability below this is `low`. Do not change without the Phase 5 evaluation |
+| `RISK_HIGH_MIN` | `0.60` | Probability at or above this is `high` (between the two: `moderate`) |
 | `TRUSTED_PROXY_HOPS` | `0` | Proxies in front of the app that append to `X-Forwarded-For` (Render: `1`). Used for per-IP rate limits |
 | `SMS_ENABLED` | `false` | Enable SMS channel router |
 | `USSD_ENABLED` | `false` | Enable USSD channel router |

@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Channel = Literal["web", "ussd"]
 Level = Literal["low", "moderate", "high", "urgent"]
@@ -47,10 +47,26 @@ class AssessmentRequest(BaseModel):
     red_flags: RedFlags = Field(default_factory=RedFlags)
 
 
+# Plain-language strength of a factor, for patients (they never see the numbers).
+# impact is a SHAP log-odds contribution: >= 0.5 multiplies the odds by about 1.65 or more.
+STRONG_IMPACT = 0.5
+Strength = Literal["a_lot", "somewhat"]
+
+
+def strength_for(impact: float) -> str:
+    return "a_lot" if impact >= STRONG_IMPACT else "somewhat"
+
+
 class TopFactor(BaseModel):
     feature: str
     label: str
-    impact: float
+    impact: float  # log-odds, shown to clinicians only
+    strength: Strength = "somewhat"  # derived from impact, so old rows get it too
+
+    @model_validator(mode="after")
+    def _derive_strength(self) -> "TopFactor":
+        self.strength = strength_for(self.impact)
+        return self
 
 
 class AssessmentResult(BaseModel):

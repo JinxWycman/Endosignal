@@ -1,7 +1,7 @@
 // Patient-facing UI text in English and Kiswahili. Clinician pages stay English.
 // Kiswahili wording should be reviewed by a fluent speaker, ideally a clinician.
 import { useLanguage } from "../app/providers";
-import { Level } from "./types";
+import { Level, Strength } from "./types";
 
 const en = {
   quickExit: "Quick exit",
@@ -33,15 +33,18 @@ const en = {
   notFoundBody: "Check the reference code and try again, or start a new check.",
   startNew: "Start a new check",
   estimated: "estimated likelihood",
-  levelNames: { low: "Lower concern", moderate: "Moderate concern", high: "Higher concern", urgent: "Urgent" } as Record<Level, string>,
+  // Same wording as the SMS and PDF (backend LEVEL_LABELS); tested in backend/tests/test_wording.py.
+  levelNames: { low: "Lower likelihood", moderate: "Moderate likelihood", high: "Higher likelihood", urgent: "Urgent" } as Record<Level, string>,
+  // Patients see words, not numbers. Cut-off: impact >= 0.5 log-odds = "a lot".
+  strength: { a_lot: "Raised your result a lot", somewhat: "Raised your result somewhat" } as Record<Strength, string>,
   influenced: "What raised your result",
   noFactors: "None of your answers noticeably raised the estimate.",
-  factorHint: "Longer bars had a bigger effect on the estimate.",
+  factorHint: "These answers raised your result the most.",
   advice: {
     urgent: "Some of your answers need urgent attention. Please go to the nearest health facility today. This is not a diagnosis.",
     high: "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician. This is not a diagnosis.",
     moderate: "Some of your symptoms are worth discussing with a clinician. Take your report to your next visit. This is not a diagnosis.",
-    low: "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician. This is not a diagnosis.",
+    low: "Your answers match fewer of the common signs. Pain that affects your life is not normal: please see a clinician. This is not a diagnosis.",
   } as Record<Level, string>,
   urgentTitle: "Please seek care today",
   redFlags: {
@@ -108,15 +111,17 @@ const sw: Dictionary = {
   notFoundBody: "Hakikisha namba ya kumbukumbu kisha ujaribu tena, au anza ukaguzi mpya.",
   startNew: "Anza ukaguzi mpya",
   estimated: "uwezekano unaokadiriwa",
-  levelNames: { low: "Wasiwasi mdogo", moderate: "Wasiwasi wa wastani", high: "Wasiwasi mkubwa", urgent: "Dharura" },
+  // NEEDS REVIEW BY A FLUENT CLINICIAN: labels, strengths and the "low" advice.
+  levelNames: { low: "Uwezekano mdogo", moderate: "Uwezekano wa wastani", high: "Uwezekano mkubwa", urgent: "Dharura" },
+  strength: { a_lot: "Iliongeza matokeo yako sana", somewhat: "Iliongeza matokeo yako kiasi" },
   influenced: "Kilichoongeza matokeo yako",
   noFactors: "Hakuna jibu lililoongeza makadirio kwa kiasi kikubwa.",
-  factorHint: "Mstari mrefu zaidi ulikuwa na athari kubwa zaidi.",
+  factorHint: "Majibu haya yaliongeza matokeo yako zaidi.",
   advice: {
     urgent: "Baadhi ya majibu yako yanahitaji uangalizi wa haraka. Tafadhali nenda kituo cha afya kilicho karibu leo. Huu si utambuzi wa ugonjwa.",
     high: "Dalili zako zinaonyesha unahitaji kuonwa na daktari wa magonjwa ya wanawake. Peleka ripoti yako kwa mhudumu wa afya. Huu si utambuzi wa ugonjwa.",
     moderate: "Baadhi ya dalili zako zinafaa kujadiliwa na mhudumu wa afya. Peleka ripoti yako utakapotembelea kliniki. Huu si utambuzi wa ugonjwa.",
-    low: "Majibu yako hayaonyeshi hali ya dharura, lakini maumivu yakiathiri maisha yako, muone mhudumu wa afya. Huu si utambuzi wa ugonjwa.",
+    low: "Majibu yako yanalingana na dalili chache za kawaida. Maumivu yanayoathiri maisha yako si ya kawaida: tafadhali mwone daktari. Huu si utambuzi wa ugonjwa.",
   },
   urgentTitle: "Tafadhali tafuta huduma leo",
   redFlags: {

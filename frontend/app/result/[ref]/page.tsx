@@ -158,7 +158,7 @@ function ResultContent() {
             </section>
             <section className="rounded-3xl border border-rose-100 bg-white p-6 shadow-sm">
               <h2 className="text-xl font-bold text-[#442836]">{t.influenced}</h2>
-              <FactorChart factors={result.top_factors} emptyText={t.noFactors} hint={t.factorHint} />
+              <FactorChart factors={result.top_factors} emptyText={t.noFactors} hint={t.factorHint} strengthText={t.strength} />
             </section>
           </div>
           <p className="mt-6 rounded-2xl border border-rose-100 bg-white p-5 text-lg leading-7 text-slate-700">{advice}</p>

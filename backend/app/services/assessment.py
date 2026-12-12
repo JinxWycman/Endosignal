@@ -8,6 +8,7 @@ from datetime import timezone
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import Assessment
 from app.schemas import AssessmentResult
 from app.services import ml
@@ -20,7 +21,17 @@ ADVICE = {
     "urgent": "Some of your answers need urgent attention. Please go to the nearest health facility today.",
     "high": "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician.",
     "moderate": "Some of your symptoms are worth discussing with a clinician. Take your report to your next visit.",
-    "low": "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician.",
+    # Never an all-clear: a lower estimate does not mean the pain is normal.
+    "low": "Your answers match fewer of the common signs. Pain that affects your life is not normal: please see a clinician.",
+}
+
+# Patient-facing labels (display only). The API keeps low | moderate | high | urgent.
+# The web (frontend/lib/i18n.ts), SMS (channels/flows.py) and PDF use this wording.
+LEVEL_LABELS = {
+    "low": "Lower likelihood",
+    "moderate": "Moderate likelihood",
+    "high": "Higher likelihood",
+    "urgent": "Urgent",
 }
 
 # Phrased as suggestions for the clinician, never as diagnoses.
@@ -42,10 +53,10 @@ FACTOR_SUGGESTIONS = {
 
 
 def level_for(probability: float) -> str:
-    """Contract thresholds: low < 0.35 <= moderate < 0.60 <= high."""
-    if probability < 0.35:
+    """low < RISK_LOW_MAX <= moderate < RISK_HIGH_MIN <= high (defaults 0.35 and 0.60)."""
+    if probability < settings.RISK_LOW_MAX:
         return "low"
-    if probability < 0.60:
+    if probability < settings.RISK_HIGH_MIN:
         return "moderate"
     return "high"
 

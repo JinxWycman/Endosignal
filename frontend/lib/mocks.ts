@@ -11,10 +11,10 @@ export const mockResults: AssessmentResult[] = [
   {
     ref_code: "ES-7KQ2-M4HD", channel: "web", created_at: "2026-12-04T19:10:00Z", urgent: false, urgent_reasons: [], level: "high", probability: 0.78,
     top_factors: [
-      { feature: "disabling_period_pain", label: "Period pain that stops daily activities", impact: 0.61 },
-      { feature: "chronic_pain_level", label: "Usual pelvic or period pain level", impact: 0.48 },
-      { feature: "pelvic_pain_between_periods", label: "Pelvic pain between periods", impact: 0.33 },
-      { feature: "pain_during_sex", label: "Pain during or after sex", impact: 0.21 },
+      { feature: "disabling_period_pain", label: "Period pain that stops daily activities", impact: 0.61, strength: "a_lot" },
+      { feature: "chronic_pain_level", label: "Usual pelvic or period pain level", impact: 0.48, strength: "somewhat" },
+      { feature: "pelvic_pain_between_periods", label: "Pelvic pain between periods", impact: 0.33, strength: "somewhat" },
+      { feature: "pain_during_sex", label: "Pain during or after sex", impact: 0.21, strength: "somewhat" },
     ],
     advice: "Your symptom pattern suggests a gynaecology assessment. Take your report to a clinician." + NOT_DX,
     clinician_suggestions: ["Consider gynaecology referral", "Consider pelvic ultrasound", "Assess impact on daily life, work and school", "Ask about deep pain during or after sex"],
@@ -22,8 +22,8 @@ export const mockResults: AssessmentResult[] = [
   },
   {
     ref_code: "ES-L9M4-T2XA", channel: "web", created_at: "2026-12-04T18:25:00Z", urgent: false, urgent_reasons: [], level: "low", probability: 0.21,
-    top_factors: [{ feature: "bloating_or_nausea", label: "Bloating or nausea around periods", impact: 0.12 }],
-    advice: "Your answers do not suggest an urgent pattern, but if pain affects your life, see a clinician." + NOT_DX,
+    top_factors: [{ feature: "bloating_or_nausea", label: "Bloating or nausea around periods", impact: 0.12, strength: "somewhat" }],
+    advice: "Your answers match fewer of the common signs. Pain that affects your life is not normal: please see a clinician." + NOT_DX,
     clinician_suggestions: [], answers: lowAnswers, red_flags: noFlags, status: "reviewed",
   },
   {
